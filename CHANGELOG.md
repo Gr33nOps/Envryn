@@ -11,7 +11,7 @@ Notable user-facing changes are recorded here. Envryn follows semantic versionin
 - Pairing always needs the full 6-digit code. The QR code on the Devices page did not work and was removed.
 - If some records cannot be read, the vault says so instead of hiding them.
 - Locking reports a failure instead of looking locked when it is not.
-- Updated the bundled SQLite, TLS and other libraries to releases with known security fixes.
+- Updated the bundled SQLite, TLS, Jackson (Android) and other libraries to releases with known security fixes.
 
 ### Easier to use
 
