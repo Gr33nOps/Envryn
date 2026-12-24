@@ -2,7 +2,7 @@
 
 ## Decision: no auto-updater
 
-Envryn never contacts a server to look for updates - there is no HTTP client in the build
+Envryn never contacts a server to look for updates - no released code makes HTTP requests
 (`deny.toml` bans them), no `tauri-plugin-updater`, no background version check, and no code path that could silently fetch and run a different binary
 than the one the user installed.
 

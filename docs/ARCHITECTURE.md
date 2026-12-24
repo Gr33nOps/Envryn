@@ -300,8 +300,8 @@ on Linux would silently compile the `stub` fallbacks and test none of it); Semgr
 frontend job (`eslint`, `tsc --noEmit`, `vite build`) run on `ubuntu-latest` instead, since
 neither is platform-specific and both are faster there. A live deny-all-egress firewall test
 remains not run in CI -- a real firewall rule was judged too disruptive to configure against a
-real development machine. What stands in for it: the build contains no HTTP client at all
-(`cargo deny` bans `ureq`/`reqwest`/`hyper`/`curl`, and `.semgrep/network-egress.yml` flags any
+real development machine. What stands in for it: no released code makes HTTP requests
+(`cargo deny` bans `ureq`/`reqwest`/`hyper`/`curl`, except where Tauri uses `reqwest` in Android development builds, and `.semgrep/network-egress.yml` flags any
 HTTP call in source), so LAN sync is the only code path that opens a socket. The workflow triggers on push and pull request to
 `main`, and `main` is protected: a change merges only after these checks and CodeQL pass.
 

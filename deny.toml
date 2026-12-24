@@ -8,19 +8,15 @@
 # wired into an automated CI pipeline yet; see docs/ARCHITECTURE.md section 9.)
 
 [graph]
-# Restricting to the one target this project actually builds and ships
-# (docs/ARCHITECTURE.md section 7: Windows only, Android planned but not
-# started) matters concretely here: Tauri declares `reqwest` as a
-# target-conditional dependency for Android/iOS only (its Cargo.toml:
-# `[target.'cfg(any(target_os = "android", ...))'.dependencies.reqwest]`),
-# used for its mobile plugin bridge. Without this restriction, cargo-deny
-# resolves the graph for every platform Cargo.lock could satisfy and reports
-# that dependency as present, even though it is never compiled or linked
-# into the Windows binary this project actually produces -- a false
-# positive against the very ban this file exists to enforce (see
-# `[bans.deny]` below). Revisit this list when Android support actually
-# starts.
-targets = [{ triple = "x86_64-pc-windows-msvc" }]
+# The targets Envryn ships. Tauri depends on `reqwest` for Android and iOS, but
+# compiles code that uses it only into development builds (`cfg(all(dev,
+# mobile))` in its src/protocol/tauri.rs), so the ban below allows it through
+# Tauri and through nothing else.
+targets = [
+    { triple = "x86_64-pc-windows-msvc" },
+    { triple = "aarch64-linux-android" },
+    { triple = "armv7-linux-androideabi" },
+]
 all-features = false
 no-default-features = false
 
@@ -88,8 +84,8 @@ deny = [
     # to carry (ureq, for the local-AI model download) left with local AI.
     # .semgrep/network-egress.yml additionally flags any HTTP call in source.
     { crate = "ureq", reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
-    { crate = "reqwest", reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
-    { crate = "hyper", reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
+    { crate = "reqwest", wrappers = ["tauri"], reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
+    { crate = "hyper", wrappers = ["reqwest", "hyper-util"], reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
     { crate = "curl", reason = "no HTTP client -- Envryn's only network path is LAN sync; see docs/DEPENDENCY_POLICY.md section 2" },
     # docs/DEPENDENCY_POLICY.md section 2: "Alternative cryptographic
     # implementations. One implementation per primitive, listed in

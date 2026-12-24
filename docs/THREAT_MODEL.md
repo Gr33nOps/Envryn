@@ -158,7 +158,7 @@ Each of these is testable, and each has a test:
 
 - Secrets are encrypted on your devices. - *Crypto suite; disk inspection*
 - Devices synchronise directly after explicit pairing. - *Two-vault integration test over real loopback TLS (`sync::protocol::two_vaults_converge_over_real_tls`). Also exercised between a Windows PC and Android (emulator and phone) for 0.2.1*
-- No cloud vault, no account, no telemetry, and no HTTP requests at all. The update button hands a fixed address to the user's browser. - *No live deny-all-egress firewall test exists; structurally true via `deny.toml` (bans `ureq`/`reqwest`/`hyper`/`curl`/`sentry`* workspace-wide) and `.semgrep/network-egress.yml` (flags any HTTP client call), both passing with 0 findings - the only network-capable code path is `sync` (LAN-only, mutually authenticated)*
+- No cloud vault, no account, no telemetry, and no HTTP requests at all. The update button hands a fixed address to the user's browser. - *No live deny-all-egress firewall test exists; structurally true via `deny.toml` (bans `ureq`/`reqwest`/`hyper`/`curl`/`sentry`* for Windows and Android, except `reqwest` inside Tauri, which only Android development builds use) and `.semgrep/network-egress.yml` (flags any HTTP client call), both passing with 0 findings - the only network-capable code path is `sync` (LAN-only, mutually authenticated)*
 - Type and name suggestions never leave the device. - *They are deterministic string rules in `envryn_core::classify`, with unit tests for recognised values and for "Unknown"; there is no model and no network path to send anything to*
 
 Envryn does **not** claim: protection against malware on an unlocked device, immunity to

@@ -32,7 +32,7 @@ Legend for the *Enforced by* column:
 | **INV-007** | Platform authentication (DPAPI on Windows; Android biometric not yet implemented) is an **additional** wrapper over the same VMK, never a bypass of it. Removing the platform credential never destroys vault access. | A - `platform_protection_does_not_disturb_the_password_slot` and `disabling_platform_protection_preserves_password_unlock` in `crates/envryn-core/tests/vault_lifecycle.rs` |
 | **INV-008** | Every ciphertext is authenticated. Envryn never decrypts without verifying the AEAD tag. | T |
 | **INV-009** | Record ciphertext is bound to its row via AAD. A ciphertext moved between rows fails authentication. | A |
-| **INV-010** | Envryn makes **no** outbound network connection except LAN sync with an already-paired device. There is no HTTP client in the build at all (`cargo deny` bans `ureq`, `reqwest`, `hyper`, and `curl`). | A, S |
+| **INV-010** | Envryn makes **no** outbound network connection except LAN sync with an already-paired device. No released code can make an HTTP request: `cargo deny` bans `ureq`, `reqwest`, `hyper`, and `curl` for Windows and Android. The one exception is `reqwest` inside Tauri on Android, which only development builds use. | A, S |
 | **INV-011** | The UI layer performs no cryptography and holds no key material. | D, M |
 | **INV-012** | Duplicate fingerprints are keyed (HMAC under a VMK-derived subkey), never an unkeyed hash of a secret value. | A, M |
 
