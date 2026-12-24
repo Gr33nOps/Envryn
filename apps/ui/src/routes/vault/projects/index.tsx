@@ -1,8 +1,9 @@
 import * as React from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, FolderClosed, Plus } from "lucide-react";
-import { useCreateProject, useProjects } from "@/lib/use-vault";
-import { Button, Field, Input, Modal } from "@/components/envryn/ui";
+import { environmentLabel } from "@/lib/envryn-data";
+import { useCreateProject, useProjects, useProjectsLoaded } from "@/lib/use-vault";
+import { Button, EmptyState, Field, Input, Modal } from "@/components/envryn/ui";
 
 export const Route = createFileRoute("/vault/projects/")({
   component: Projects,
@@ -40,7 +41,7 @@ function NewProjectModal({
 
   async function submit() {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed || createProject.isPending) return;
     setError(null);
     try {
       const project = await createProject.mutateAsync(trimmed);
@@ -55,16 +56,17 @@ function NewProjectModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
+      onSubmit={() => void submit()}
       title="New project"
       description="Give it a name, then add its first secret."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
+            type="submit"
             variant="primary"
             disabled={!name.trim()}
             loading={createProject.isPending}
-            onClick={() => void submit()}
           >
             Create project
           </Button>
@@ -78,9 +80,12 @@ function NewProjectModal({
       >
         <Input
           autoFocus
+          invalid={Boolean(error)}
           value={name}
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && void submit()}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError(null);
+          }}
           placeholder="e.g. Rescripto"
         />
       </Field>
@@ -90,6 +95,7 @@ function NewProjectModal({
 
 function Projects() {
   const projects = useProjects();
+  const loaded = useProjectsLoaded();
   const navigate = useNavigate();
   const [newProjectOpen, setNewProjectOpen] = React.useState(false);
   return (
@@ -124,11 +130,29 @@ function Projects() {
         />
 
         <div className="mb-3 flex items-center justify-between border-y border-border/70 py-2.5 text-[11.5px] text-muted-foreground">
-          <span>{projects.length} projects</span>
-          <span>Choose a project to see its secrets</span>
+          <span>
+            {projects.length} project{projects.length === 1 ? "" : "s"}
+          </span>
+          {projects.length > 0 && <span>Choose a project to see its secrets</span>}
         </div>
 
-        <div className="project-list divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+        {loaded && projects.length === 0 && (
+          <EmptyState
+            title="No projects yet"
+            body="A project groups the secrets of one app. Create one, or type a project name when you add a secret."
+            action={
+              <Button variant="primary" onClick={() => setNewProjectOpen(true)}>
+                <Plus />
+                Create your first project
+              </Button>
+            }
+          />
+        )}
+
+        <div
+          hidden={projects.length === 0}
+          className="project-list divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface"
+        >
           {projects.map((project) => {
             const total = project.environments.reduce(
               (sum, environment) => sum + environment.count,
@@ -146,14 +170,14 @@ function Projects() {
                   <FolderClosed className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-medium text-foreground">
+                  <span className="block truncate text-[13px] font-medium text-foreground">
                     {project.name}
                   </span>
                   <span className="mt-2 flex flex-wrap gap-1.5">
                     {project.environments.map((environment) => (
                       <span key={environment.name} className="environment-chip">
                         <span className={environmentDotClass(environment.name)} />
-                        {environment.name}{" "}
+                        {environmentLabel(environment.name)}{" "}
                         <span className="text-subtle-foreground">{environment.count}</span>
                       </span>
                     ))}
@@ -162,7 +186,9 @@ function Projects() {
                 <span className="flex shrink-0 items-center gap-2 text-right">
                   <span>
                     <span className="block font-mono text-[13px] text-foreground">{total}</span>
-                    <span className="block text-[10.5px] text-subtle-foreground">secrets</span>
+                    <span className="block text-[11px] text-subtle-foreground">
+                      {total === 1 ? "secret" : "secrets"}
+                    </span>
                   </span>
                   <ChevronRight className="size-4 text-subtle-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                 </span>

@@ -49,14 +49,18 @@ describe("TitleBar", () => {
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   });
 
-  it("double-clicking the drag region also toggles maximize", async () => {
+  // Tauri's own script maximizes on a double-click here. Doing it as well
+  // would toggle twice and leave the window as it was.
+  it("leaves double-clicks on the drag region to Tauri", async () => {
     render(<TitleBar />);
     const dragRegions = screen
       .getAllByRole("generic")
       .filter((el) => el.hasAttribute("data-tauri-drag-region"));
     expect(dragRegions.length).toBeGreaterThan(0);
     fireEvent.doubleClick(dragRegions[0] as HTMLElement);
-    await waitFor(() => expect(toggleMaximize).toHaveBeenCalledTimes(1));
+    fireEvent.doubleClick(screen.getByLabelText("Minimize"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(toggleMaximize).not.toHaveBeenCalled();
   });
 
   it("relabels the maximize button to Restore once the window reports maximized", async () => {

@@ -26,7 +26,7 @@
 //! as unverified until it has run against a second real device.
 
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,9 +37,10 @@ use envryn_core::sync::discovery::{order_peer_addresses, Discovery};
 use envryn_core::sync::handshake;
 use envryn_core::sync::identity::{DeviceIdentity, Fingerprint};
 use envryn_core::sync::pairing::{open_vmk, seal_vmk};
-use envryn_core::sync::protocol::run_sync_session;
+use envryn_core::sync::protocol::{run_sync_session, SyncRole, SyncSessionResult};
 use envryn_core::sync::transport::{
-    client_config, placeholder_server_name, server_config, TrustedFingerprints,
+    certificate_fingerprint, client_config, placeholder_server_name, server_config,
+    TrustedFingerprints,
 };
 use envryn_core::vault::Vault;
 use envryn_core::{crypto::kdf, Error};
@@ -48,11 +49,32 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroizing;
 
-use crate::ipc::{internal, invalid, vault_path, IpcError, IpcResult, VaultState};
+use crate::ipc::{
+    assign_device_id, internal, invalid, remove_vault_files, vault_path, IpcError, IpcResult,
+    VaultState,
+};
 
 const PAIRING_CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
 const PAIRING_CONFIRM_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long one pairing handshake message may take. Both sides send theirs
+/// immediately, with no person involved.
+const PAIRING_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the joining device waits for the vault key. It arrives only once
+/// the person at the *other* device has compared codes, typed their password
+/// and had it checked, so this has to outlast [`PAIRING_CONFIRM_TIMEOUT`].
+const PAIRING_KEY_TIMEOUT: Duration = Duration::from_secs(150);
+/// Connections that fail the handshake before the host gives up. Something
+/// else on the network probing the port must not end the session.
+const PAIRING_MAX_FAILED_HANDSHAKES: u32 = 5;
 const DISCOVERY_BROWSE_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long a sync may go without a byte moving. Without a limit, a device
+/// that drops off the network mid-sync would hold the session open forever.
+const SYNC_IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// Incoming connections served at once. Anything on the network can open one,
+/// before it has proved it is a paired device.
+const MAX_INBOUND_SYNCS: usize = 8;
+/// Sessions one "sync" may take for a vault too big for a single one.
+const MAX_SYNC_ROUNDS: usize = 50;
 
 fn identity_path(app: &AppHandle) -> IpcResult<std::path::PathBuf> {
     let dir = app
@@ -119,7 +141,7 @@ pub struct OwnIdentity {
     pub fingerprint_hex: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_identity(app: AppHandle) -> IpcResult<OwnIdentity> {
     let identity = load_identity(&app)?;
     Ok(OwnIdentity {
@@ -131,12 +153,12 @@ pub fn device_identity(app: AppHandle) -> IpcResult<OwnIdentity> {
 
 // --- trusted devices ----------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn trusted_device_list(state: State<'_, VaultState>) -> IpcResult<Vec<TrustedDevice>> {
     state.with(|v| v.list_trusted_devices())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn trusted_device_rename(
     state: State<'_, VaultState>,
     device_id: String,
@@ -148,7 +170,7 @@ pub fn trusted_device_rename(
     state.with(|v| v.rename_trusted_device(&device_id, name.trim()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn trusted_device_revoke(state: State<'_, VaultState>, device_id: String) -> IpcResult<()> {
     state.with(|v| v.revoke_trusted_device(&device_id))
 }
@@ -198,7 +220,7 @@ pub async fn discovery_browse(app: AppHandle) -> IpcResult<Vec<DiscoveredPeerDto
 
 // --- manual sync ---------------------------------------------------------------
 
-#[derive(Serialize, ts_rs::TS)]
+#[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct SyncSummary {
     /// Records this device received and applied.
@@ -210,6 +232,9 @@ pub struct SyncSummary {
     /// losing side of each was preserved, not discarded, but the frontend
     /// should surface a non-zero count rather than let it pass silently.
     pub conflicts: usize,
+    /// Records the other device sent that this version cannot store, because a
+    /// newer version of Envryn wrote them.
+    pub records_skipped: usize,
 }
 
 /// How long to wait for a TCP connection to one peer address. A reachable
@@ -249,40 +274,89 @@ pub async fn sync_peer(
     }
     let ordered = order_peer_addresses(&parsed, local_ip().ok());
 
-    let summary = tauri::async_runtime::spawn_blocking(move || {
-        let stream = ordered
-            .iter()
-            .find_map(|ip| {
-                TcpStream::connect_timeout(&SocketAddr::new(*ip, port), SYNC_CONNECT_TIMEOUT).ok()
-            })
-            .ok_or_else(|| internal("Could not reach that device."))?;
+    let task_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
         let client_conf = Arc::new(client_config(&identity, trusted).map_err(IpcError::from)?);
-        let mut conn = rustls::ClientConnection::new(client_conf, placeholder_server_name())
-            .map_err(|_| internal("could not start the TLS session"))?;
-        let mut stream = stream;
-        let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-
         let store = Store::open(&path).map_err(IpcError::from)?;
-        let result = run_sync_session(&mut tls, &store).map_err(IpcError::from)?;
-        Ok::<SyncSummary, IpcError>(SyncSummary {
-            records_applied: result.applied,
-            records_sent: result.sent,
-            conflicts: result.conflicts,
-        })
+        let mut total = SyncSummary::default();
+        for _ in 0..MAX_SYNC_ROUNDS {
+            let (result, peer) = match sync_once(&ordered, port, client_conf.clone(), &store) {
+                Ok(round) => round,
+                Err(error) => {
+                    // Earlier rounds are already saved and must show up.
+                    after_sync(&task_app, total.records_applied > 0, None);
+                    return Err(error);
+                }
+            };
+            total.records_applied += result.applied;
+            total.records_sent += result.sent;
+            total.conflicts += result.conflicts;
+            // Offered again every round, so the last count is the count.
+            total.records_skipped = result.skipped;
+            let moved = result.applied + result.sent > 0;
+            if !(result.incomplete && moved) {
+                after_sync(&task_app, total.records_applied > 0, peer);
+                break;
+            }
+        }
+        Ok(total)
     })
     .await
-    .map_err(|_| internal("sync task failed"))??;
+    .map_err(|_| internal("sync task failed"))?
+}
 
-    // The sync wrote reconciled rows through its own `Store` connection, not
-    // through the unlocked `Vault`, whose in-memory index still predates them.
-    // Refresh it and tell the UI so the just-synced secrets actually appear --
-    // otherwise this device keeps showing its pre-sync list despite the
-    // database being up to date. See `Vault::reload_index`.
-    if summary.records_applied > 0 {
-        let _ = state.with(|v| v.reload_index());
-        notify_records_changed(&app);
+/// Connect to the first address that answers and run one session.
+fn sync_once(
+    addresses: &[std::net::IpAddr],
+    port: u16,
+    client_conf: Arc<rustls::ClientConfig>,
+    store: &Store,
+) -> IpcResult<(SyncSessionResult, Option<Fingerprint>)> {
+    let mut stream = addresses
+        .iter()
+        .find_map(|ip| {
+            TcpStream::connect_timeout(&SocketAddr::new(*ip, port), SYNC_CONNECT_TIMEOUT).ok()
+        })
+        .ok_or_else(|| internal("Could not reach that device."))?;
+    set_timeouts(&stream, SYNC_IO_TIMEOUT)
+        .map_err(|_| internal("could not prepare the connection"))?;
+    let mut conn = rustls::ClientConnection::new(client_conf, placeholder_server_name())
+        .map_err(|_| internal("could not start the TLS session"))?;
+    let result = {
+        let mut tls = rustls::Stream::new(&mut conn, &mut stream);
+        run_sync_session(&mut tls, store, SyncRole::Client).map_err(IpcError::from)?
+    };
+    Ok((result, peer_fingerprint(conn.peer_certificates())))
+}
+
+fn set_timeouts(stream: &TcpStream, timeout: Duration) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))
+}
+
+fn peer_fingerprint(
+    certificates: Option<&[rustls::pki_types::CertificateDer<'_>]>,
+) -> Option<Fingerprint> {
+    certificates?.first().and_then(certificate_fingerprint)
+}
+
+/// Bring the open vault and the UI up to date after a sync.
+///
+/// The sync wrote reconciled rows through its own `Store` connection, not
+/// through the unlocked `Vault`, whose in-memory index still predates them.
+/// Without a reload this device keeps showing its pre-sync list even though the
+/// database is up to date. See `Vault::reload_index`.
+fn after_sync(app: &AppHandle, records_changed: bool, peer: Option<Fingerprint>) {
+    let Some(vault_state) = app.try_state::<VaultState>() else {
+        return;
+    };
+    if let Some(peer) = peer {
+        let _ = vault_state.with(|v| v.mark_device_synced(peer.as_bytes()));
     }
-    Ok(summary)
+    if records_changed {
+        let _ = vault_state.with(|v| v.reload_index());
+        notify_records_changed(app);
+    }
 }
 
 /// Tell the frontend that records changed underneath it (a sync applied new or
@@ -305,7 +379,7 @@ struct SyncListenerHandle {
 #[derive(Default)]
 pub struct SyncListenState(Mutex<Option<SyncListenerHandle>>);
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sync_listen_start(
     app: AppHandle,
     listen_state: State<'_, SyncListenState>,
@@ -320,10 +394,16 @@ pub fn sync_listen_start(
         .0
         .lock()
         .map_err(|_| internal("sync listener state unavailable"))?;
+    // A handle whose thread has already decided to stop is no listener.
     if let Some(handle) = guard.as_ref() {
-        return Ok(handle.port);
+        if handle.running.load(Ordering::SeqCst) {
+            return Ok(handle.port);
+        }
     }
 
+    // Everything that can fail happens before the handle is stored, so a
+    // failed start never leaves one behind for a port nobody is serving.
+    let path = vault_path(&app)?;
     let identity = load_identity(&app)?;
     let listener = TcpListener::bind("0.0.0.0:0")
         .map_err(|_| internal("could not open a port to listen on"))?;
@@ -331,6 +411,9 @@ pub fn sync_listen_start(
         .local_addr()
         .map_err(|_| internal("could not determine the listener's port"))?
         .port();
+    listener
+        .set_nonblocking(true)
+        .map_err(|_| internal("could not prepare the listener"))?;
 
     let running = Arc::new(AtomicBool::new(true));
     *guard = Some(SyncListenerHandle {
@@ -339,9 +422,24 @@ pub fn sync_listen_start(
     });
     drop(guard);
 
-    let path = vault_path(&app)?;
-    let app_for_thread = app.clone();
-    std::thread::spawn(move || run_listen_loop(app_for_thread, listener, identity, path, running));
+    std::thread::spawn(move || {
+        serve_syncs(&app, &listener, &identity, port, &path, &running);
+        // However serving ended, retire the handle first, so a start that
+        // arrives now opens a new listener instead of reusing this one.
+        running.store(false, Ordering::SeqCst);
+        if let Some(state) = app.try_state::<SyncListenState>() {
+            if let Ok(mut guard) = state.0.lock() {
+                // Do not let an older, stopping thread erase a newer listener
+                // installed after a stop/start transition.
+                if guard
+                    .as_ref()
+                    .is_some_and(|handle| Arc::ptr_eq(&handle.running, &running))
+                {
+                    *guard = None;
+                }
+            }
+        }
+    });
 
     Ok(port)
 }
@@ -358,51 +456,72 @@ pub fn sync_listen_stop(listen_state: State<'_, SyncListenState>) -> IpcResult<(
     Ok(())
 }
 
-fn run_listen_loop(
-    app: AppHandle,
-    listener: TcpListener,
-    identity: DeviceIdentity,
-    vault_db_path: std::path::PathBuf,
-    running: Arc<AtomicBool>,
+/// Counts one inbound session for as long as it lives.
+struct InboundSlot(Arc<AtomicUsize>);
+
+impl InboundSlot {
+    fn claim(active: &Arc<AtomicUsize>) -> Option<Self> {
+        let slot = Self(active.clone());
+        // On the refusal path, dropping `slot` gives the count back.
+        (active.fetch_add(1, Ordering::SeqCst) < MAX_INBOUND_SYNCS).then_some(slot)
+    }
+}
+
+impl Drop for InboundSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Advertise this device and serve incoming syncs until told to stop or the
+/// vault locks. `listener` must already be non-blocking.
+fn serve_syncs(
+    app: &AppHandle,
+    listener: &TcpListener,
+    identity: &DeviceIdentity,
+    port: u16,
+    vault_db_path: &std::path::Path,
+    running: &AtomicBool,
 ) {
-    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     let Ok(mut discovery) = Discovery::new() else {
         return;
     };
-    if discovery.advertise(&identity, port).is_err() {
+    if discovery.advertise(identity, port).is_err() {
         return;
     }
-
-    if listener.set_nonblocking(true).is_err() {
-        return;
-    }
+    let active = Arc::new(AtomicUsize::new(0));
 
     while running.load(Ordering::SeqCst) {
-        let Some(vault_state) = app.try_state::<VaultState>() else {
-            break;
-        };
-        let still_unlocked = vault_state
-            .0
-            .lock()
-            .map(|g| g.as_ref().is_some_and(Vault::is_unlocked))
-            .unwrap_or(false);
-        if !still_unlocked {
+        let unlocked = app
+            .try_state::<VaultState>()
+            .is_some_and(|state| state.is_unlocked());
+        if !unlocked {
             break;
         }
 
         match listener.accept() {
             Ok((stream, _addr)) => {
-                let identity_ref = &identity;
+                let Some(slot) = InboundSlot::claim(&active) else {
+                    continue;
+                };
+                // On Windows an accepted socket inherits non-blocking mode,
+                // which would fail the session at its first read.
+                if stream.set_nonblocking(false).is_err()
+                    || set_timeouts(&stream, SYNC_IO_TIMEOUT).is_err()
+                {
+                    continue;
+                }
                 let trusted = app
                     .try_state::<VaultState>()
                     .and_then(|s| trusted_fingerprint_set(&s).ok());
                 let Some(trusted) = trusted else { continue };
-                let Ok(server_conf) = server_config(identity_ref, trusted) else {
+                let Ok(server_conf) = server_config(identity, trusted) else {
                     continue;
                 };
-                let vault_db_path = vault_db_path.clone();
+                let vault_db_path = vault_db_path.to_path_buf();
                 let app_for_conn = app.clone();
                 std::thread::spawn(move || {
+                    let _slot = slot;
                     let _ =
                         handle_incoming_sync(&app_for_conn, stream, server_conf, &vault_db_path);
                 });
@@ -410,23 +529,13 @@ fn run_listen_loop(
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(200));
             }
-            Err(_) => break,
+            // One client giving up before it was accepted says nothing about
+            // the next one. The pause keeps a lasting error from spinning.
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
     }
 
     let _ = discovery.stop_advertising();
-    if let Some(state) = app.try_state::<SyncListenState>() {
-        if let Ok(mut guard) = state.0.lock() {
-            // Do not let an older, stopping thread erase a newer listener
-            // installed after a stop/start transition.
-            if guard
-                .as_ref()
-                .is_some_and(|handle| Arc::ptr_eq(&handle.running, &running))
-            {
-                *guard = None;
-            }
-        }
-    }
 }
 
 fn handle_incoming_sync(
@@ -438,22 +547,20 @@ fn handle_incoming_sync(
     let mut conn = rustls::ServerConnection::new(Arc::new(server_conf))
         .map_err(|_| Error::Internal("could not start the TLS session"))?;
     let mut stream = stream;
-    let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-    let store = Store::open(vault_db_path)?;
-    let result = run_sync_session(&mut tls, &store)?;
+    let result = {
+        let mut tls = rustls::Stream::new(&mut conn, &mut stream);
+        let store = Store::open(vault_db_path)?;
+        run_sync_session(&mut tls, &store, SyncRole::Server)?
+    };
 
     // A device receiving a push is passive -- there is no `sync_now` return
     // value for the UI to react to here -- so this is the only place that can
-    // refresh the in-memory index and prod the window after an inbound sync.
-    // Without it, the receiving device (the exact "phone still shows old
-    // variables" symptom) keeps serving its stale unlock-time index even
-    // though the database now holds the new rows. See `Vault::reload_index`.
-    if result.applied > 0 {
-        if let Some(vault_state) = app.try_state::<VaultState>() {
-            let _ = vault_state.with(|v| v.reload_index());
-        }
-        notify_records_changed(app);
-    }
+    // prod the window after an inbound sync.
+    after_sync(
+        app,
+        result.applied > 0,
+        peer_fingerprint(conn.peer_certificates()),
+    );
     Ok(())
 }
 
@@ -472,7 +579,7 @@ pub struct PairingState(Mutex<Option<mpsc::Sender<PairingCommand>>>);
 pub struct PairingHostStarted {
     pub address: String,
     pub port: u16,
-    pub code: Option<String>,
+    pub code: String,
     pub device_id: String,
     pub fingerprint_display: String,
 }
@@ -501,14 +608,16 @@ fn random_pairing_code() -> String {
     format!("{:06}", rand::thread_rng().gen_range(0..1_000_000u32))
 }
 
-/// Begin hosting a pairing session: bind a listener, hand back the address
-/// (and, for the manual-code path, a fresh code) for the UI to display, and
-/// wait for a peer in the background.
-#[tauri::command]
+/// Begin hosting a pairing session: bind a listener, hand back the address and
+/// a fresh code for the UI to display, and wait for a peer in the background.
+///
+/// Always with a code. The key agreement then depends on it, so someone in the
+/// middle of the connection gets one guess. Without one, they could search for
+/// keys whose six-digit verification codes happen to match on both sides.
+#[tauri::command(async)]
 pub fn pairing_host_start(
     app: AppHandle,
     pairing_state: State<'_, PairingState>,
-    manual: bool,
 ) -> IpcResult<PairingHostStarted> {
     let mut guard = pairing_state
         .0
@@ -526,7 +635,7 @@ pub fn pairing_host_start(
         .map_err(|_| internal("could not determine the pairing port"))?
         .port();
     let ip = local_ip()?;
-    let code = manual.then(random_pairing_code);
+    let code = random_pairing_code();
 
     let (tx, rx) = mpsc::channel();
     *guard = Some(tx);
@@ -541,27 +650,44 @@ pub fn pairing_host_start(
     };
 
     std::thread::spawn(move || {
-        run_pairing_host(app, listener, identity, code, rx);
+        run_pairing_host(app, listener, identity, &code, rx);
     });
 
     Ok(response)
 }
 
 /// Join a pairing session hosted by another device.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pairing_join_start(
     app: AppHandle,
     pairing_state: State<'_, PairingState>,
     address: String,
     port: u16,
-    code: Option<String>,
+    code: String,
 ) -> IpcResult<()> {
+    let code = code.trim().to_string();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(
+            "Enter the 6-digit pairing code shown on the other device.",
+        ));
+    }
+    let ip: std::net::IpAddr = address
+        .trim()
+        .parse()
+        .map_err(|_| invalid("Not a valid device address."))?;
+
     let vault_db_path = vault_path(&app)?;
-    if vault_db_path.exists() {
+    if Vault::exists_at(&vault_db_path) {
         return Err(invalid(
             "This device already has a vault. Pairing to receive a shared vault is only supported on a device that doesn't have one yet.",
         ));
     }
+
+    let identity = load_identity(&app)?;
+    // Connect before taking the pairing lock: this can take the full timeout,
+    // and cancelling needs that lock.
+    let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_secs(15))
+        .map_err(|_| invalid("Could not reach that device. Check the address and try again."))?;
 
     let mut guard = pairing_state
         .0
@@ -570,20 +696,12 @@ pub fn pairing_join_start(
     if guard.is_some() {
         return Err(invalid("A pairing session is already in progress."));
     }
-
-    let identity = load_identity(&app)?;
-    let target: SocketAddr = format!("{address}:{port}")
-        .parse()
-        .map_err(|_| invalid("Not a valid device address."))?;
-    let stream = TcpStream::connect_timeout(&target, Duration::from_secs(15))
-        .map_err(|_| invalid("Could not reach that device. Check the address and try again."))?;
-
     let (tx, rx) = mpsc::channel();
     *guard = Some(tx);
     drop(guard);
 
     std::thread::spawn(move || {
-        run_pairing_join(app, stream, identity, code, vault_db_path, rx);
+        run_pairing_join(app, stream, identity, &code, vault_db_path, rx);
     });
 
     Ok(())
@@ -595,14 +713,18 @@ pub fn pairing_join_start(
 /// know which role is waiting; the background thread does.
 #[tauri::command]
 pub fn pairing_confirm(pairing_state: State<'_, PairingState>, secret: String) -> IpcResult<()> {
-    let mut guard = pairing_state
+    let secret = Zeroizing::new(secret);
+    // The session's own thread clears the state when it picks this up. Taking
+    // the sender here would let a second session start in between, and the
+    // first would then clear the second's state.
+    let guard = pairing_state
         .0
         .lock()
         .map_err(|_| internal("pairing state unavailable"))?;
     let sender = guard
-        .take()
+        .as_ref()
         .ok_or_else(|| invalid("No pairing session in progress."))?;
-    let _ = sender.send(PairingCommand::Confirm(Zeroizing::new(secret)));
+    let _ = sender.send(PairingCommand::Confirm(secret));
     Ok(())
 }
 
@@ -670,32 +792,39 @@ fn run_pairing_host(
     app: AppHandle,
     listener: TcpListener,
     identity: DeviceIdentity,
-    code: Option<String>,
+    code: &str,
     rx: mpsc::Receiver<PairingCommand>,
 ) {
     let deadline = Instant::now() + PAIRING_CONNECT_TIMEOUT;
-    let Some(mut stream) = accept_with_deadline(&listener, deadline, &rx) else {
-        emit_failed(&app, "Pairing timed out or was cancelled.");
-        clear_pairing_state(&app);
-        return;
-    };
-
-    let handshake_result = match &code {
-        Some(code) => handshake::run_manual_pairing(
-            &mut stream,
-            code,
-            &identity.device_id,
-            identity.fingerprint(),
-        ),
-        None => handshake::run_qr_pairing(&mut stream, &identity.device_id, identity.fingerprint()),
-    };
-    let Ok((session, peer)) = handshake_result else {
-        emit_failed(
-            &app,
-            "Could not complete the key exchange with that device.",
-        );
-        clear_pairing_state(&app);
-        return;
+    let mut failed_handshakes = 0;
+    let (mut stream, session, peer) = loop {
+        let Some(mut stream) = accept_with_deadline(&listener, deadline, &rx) else {
+            emit_failed(&app, "Pairing timed out or was cancelled.");
+            clear_pairing_state(&app);
+            return;
+        };
+        let handshake = set_timeouts(&stream, PAIRING_HANDSHAKE_TIMEOUT)
+            .map_err(|_| Error::Internal("could not prepare the connection"))
+            .and_then(|()| {
+                handshake::run_manual_pairing(
+                    &mut stream,
+                    code,
+                    &identity.device_id,
+                    identity.fingerprint(),
+                )
+            });
+        if let Ok((session, peer)) = handshake {
+            break (stream, session, peer);
+        }
+        failed_handshakes += 1;
+        if failed_handshakes >= PAIRING_MAX_FAILED_HANDSHAKES {
+            emit_failed(
+                &app,
+                "Could not complete the key exchange with that device.",
+            );
+            clear_pairing_state(&app);
+            return;
+        }
     };
     let Ok(sas) = session.sas() else {
         emit_failed(&app, "Could not compute the verification code.");
@@ -723,10 +852,24 @@ fn run_pairing_host(
         emit_failed(&app, "The vault is unavailable.");
         return;
     };
+    // Before the key leaves this device, not after.
+    if let Err(error) =
+        vault_state.with(|v| v.check_trusted_device(&peer.device_id, peer.fingerprint.as_bytes()))
+    {
+        emit_failed(&app, &error.message);
+        return;
+    }
     let vmk = match vault_state.with(|v| v.export_vmk_for_pairing(&password)) {
         Ok(vmk) => vmk,
-        Err(_) => {
-            emit_failed(&app, "That password was not correct.");
+        Err(error) => {
+            emit_failed(
+                &app,
+                if error.code == "locked" {
+                    "The vault locked before pairing finished. Unlock it and try again."
+                } else {
+                    "That password was not correct."
+                },
+            );
             return;
         }
     };
@@ -765,19 +908,20 @@ fn run_pairing_join(
     app: AppHandle,
     mut stream: TcpStream,
     identity: DeviceIdentity,
-    code: Option<String>,
+    code: &str,
     vault_db_path: std::path::PathBuf,
     rx: mpsc::Receiver<PairingCommand>,
 ) {
-    let handshake_result = match &code {
-        Some(code) => handshake::run_manual_pairing(
-            &mut stream,
-            code,
-            &identity.device_id,
-            identity.fingerprint(),
-        ),
-        None => handshake::run_qr_pairing(&mut stream, &identity.device_id, identity.fingerprint()),
-    };
+    let handshake_result = set_timeouts(&stream, PAIRING_HANDSHAKE_TIMEOUT)
+        .map_err(|_| Error::Internal("could not prepare the connection"))
+        .and_then(|()| {
+            handshake::run_manual_pairing(
+                &mut stream,
+                code,
+                &identity.device_id,
+                identity.fingerprint(),
+            )
+        });
     let Ok((session, peer)) = handshake_result else {
         emit_failed(
             &app,
@@ -815,6 +959,7 @@ fn run_pairing_join(
         return;
     }
 
+    let _ = set_timeouts(&stream, PAIRING_KEY_TIMEOUT);
     let Ok(sealed) = handshake::receive_sealed_vmk(&mut stream) else {
         emit_failed(&app, "The connection to the other device was lost.");
         return;
@@ -834,18 +979,19 @@ fn run_pairing_join(
         }
     };
 
-    if vault
+    let ready = vault
         .add_trusted_device(
             &peer.device_id,
             peer.fingerprint.as_bytes(),
             &peer.device_id,
         )
-        .is_err()
-    {
-        emit_failed(
-            &app,
-            "Vault created, but could not record the trusted device.",
-        );
+        .and_then(|_| assign_device_id(&app, &mut vault));
+    if ready.is_err() {
+        // Remove the empty vault just created. Left behind, it would refuse
+        // every further attempt to join.
+        drop(vault);
+        remove_vault_files(&vault_db_path);
+        emit_failed(&app, "Could not finish setting up this device. Try again.");
         return;
     }
 

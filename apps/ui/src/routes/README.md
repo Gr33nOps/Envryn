@@ -1,21 +1,18 @@
 # Routes
 
-TanStack Start uses **file-based routing**. Every `.tsx` file in this directory
-defines a route. Do **not** create `src/pages/`, `src/routes/_app/index.tsx`, or
-`app/layout.tsx` - those are Next.js / Remix conventions. The only root layout
-is `src/routes/__root.tsx`.
+TanStack Router with file-based routing. Every `.tsx` file here is a screen, and
+`src/routeTree.gen.ts` is generated from them, so do not edit that file by hand.
+There is no server: the app is a client-side bundle inside a Tauri window.
 
-## Conventions
-
-| File | URL |
-| --- | --- |
-| `index.tsx` | `/` |
-| `about.tsx` | `/about` |
-| `users/index.tsx` | `/users` |
-| `users/$id.tsx` | `/users/:id` (dynamic - bare `$`, no curly braces) |
-| `posts/{-$category}.tsx` | `/posts/:category?` (optional segment) |
-| `files/$.tsx` | `/files/*` (splat - read via `_splat` param, never `*`) |
-| `_layout.tsx` | layout route (renders children via `<Outlet />`) |
-| `__root.tsx` | app shell - wraps every page; preserve `<Outlet />` |
-
-`routeTree.gen.ts` is auto-generated. Don't edit it by hand.
+| File                             | Screen                                                    |
+| -------------------------------- | --------------------------------------------------------- |
+| `__root.tsx`                     | App shell: title bar, toasts, error and not-found screens |
+| `index.tsx`                      | Unlock, first-time setup, and joining an existing vault   |
+| `vault/route.tsx`                | Layout for everything behind the lock                     |
+| `vault/index.tsx`                | All secrets                                               |
+| `vault/category/$categoryId.tsx` | One category of secrets                                   |
+| `vault/projects/`                | Project list and project details                          |
+| `vault/devices.tsx`              | Trusted devices and pairing                               |
+| `vault/sync.tsx`                 | Sync and conflicts                                        |
+| `vault/backup.tsx`               | Backup and restore                                        |
+| `vault/settings.tsx`             | Settings                                                  |

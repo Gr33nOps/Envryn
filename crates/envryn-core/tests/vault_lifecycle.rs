@@ -1018,3 +1018,219 @@ fn deleting_a_project_removes_it_and_its_secrets_and_persists() {
 fn db_fixture_password() -> String {
     ["fixture", "db", "password"].join("-")
 }
+
+// --- Regressions: lockout, data loss and ordering ---------------------------
+
+/// Damage to one row must cost that row, not the vault, and the user has to be
+/// told something is missing.
+#[test]
+fn one_damaged_record_does_not_lock_the_user_out_of_the_rest() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    let damaged = vault
+        .create_secret(api_key("DAMAGED", "P", Environment::Production, "a"))
+        .unwrap()
+        .id;
+    vault
+        .create_secret(api_key("FINE", "P", Environment::Production, "b"))
+        .unwrap();
+    vault.lock();
+    {
+        let conn = rusqlite::Connection::open(&t.path).unwrap();
+        conn.execute(
+            "UPDATE secrets SET sealed = X'00112233' WHERE id = ?1",
+            [damaged.to_string()],
+        )
+        .unwrap();
+    }
+
+    let mut vault = Vault::open(&t.path).unwrap();
+    vault.unlock(&pw("p")).unwrap();
+    let names: Vec<String> = vault.list().unwrap().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, vec!["FINE".to_string()]);
+    assert_eq!(vault.unreadable_records().unwrap(), 1);
+    assert!(vault.reveal(damaged).is_err());
+}
+
+/// An interrupted first run leaves a database with no vault in it.
+#[test]
+fn an_empty_database_does_not_count_as_a_vault() {
+    let t = temp();
+    assert!(!Vault::exists_at(&t.path));
+    drop(envryn_core::storage::Store::open(&t.path).unwrap());
+    assert!(t.path.exists());
+    assert!(!Vault::exists_at(&t.path));
+
+    drop(Vault::create(&t.path, &pw("p"), FAST).unwrap());
+    assert!(Vault::exists_at(&t.path));
+
+    // Unreadable is not the same as absent: never invite an overwrite.
+    let junk = t.path.with_file_name("junk.db");
+    std::fs::write(&junk, vec![0x5a; 8192]).unwrap();
+    assert!(Vault::exists_at(&junk));
+}
+
+/// An edit made on a computer whose clock is behind still orders after the
+/// value it was made on, including after a relock.
+#[test]
+fn edits_order_after_the_newest_stored_clock() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    vault.set_local_device_id(1).unwrap();
+    let id = vault
+        .create_secret(api_key("K", "P", Environment::Production, "v"))
+        .unwrap()
+        .id;
+    vault.lock();
+
+    let future = 32_503_680_000_000_i64;
+    let conn = rusqlite::Connection::open(&t.path).unwrap();
+    conn.execute(
+        "UPDATE secrets SET updated_ms = ?1, hlc_counter = 7",
+        [future],
+    )
+    .unwrap();
+
+    let mut vault = Vault::open(&t.path).unwrap();
+    vault.unlock(&pw("p")).unwrap();
+    vault.set_local_device_id(1).unwrap();
+    vault
+        .update_secret(
+            id,
+            SecretUpdate {
+                name: Some("K2".into()),
+                ..SecretUpdate::default()
+            },
+        )
+        .unwrap();
+    let clock: (i64, i64) = conn
+        .query_row("SELECT updated_ms, hlc_counter FROM secrets", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(clock, (future, 8));
+}
+
+#[test]
+fn the_fallback_device_id_is_stable_and_never_zero() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    let stamp = |vault: &mut Vault, name: &str| -> String {
+        vault.use_fallback_device_id().unwrap();
+        let id = vault
+            .create_secret(api_key(name, "P", Environment::Production, "v"))
+            .unwrap()
+            .id;
+        rusqlite::Connection::open(&t.path)
+            .unwrap()
+            .query_row(
+                "SELECT hlc_device FROM secrets WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let first = stamp(&mut vault, "A");
+    vault.lock();
+    vault.unlock(&pw("p")).unwrap();
+    assert_eq!(first, stamp(&mut vault, "B"));
+    assert_ne!(first, "0");
+}
+
+#[test]
+fn renaming_a_project_moves_its_secrets_whatever_their_capitalisation() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    let project = vault.create_project("Rescripto").unwrap();
+    for (name, filed_under) in [("A", "Rescripto"), ("B", "rescripto"), ("C", "Other")] {
+        vault
+            .create_secret(api_key(name, filed_under, Environment::Production, name))
+            .unwrap();
+    }
+
+    assert!(matches!(
+        vault.rename_project(&project.id, "other"),
+        Err(Error::InvalidInput(_))
+    ));
+    vault.rename_project(&project.id, "Quill").unwrap();
+    // A project only its secrets know about can be renamed too.
+    vault.rename_project_by_name("other", "Élan").unwrap();
+    // Capitalisation alone, in any script.
+    vault.rename_project_by_name("élan", "ÉLAN").unwrap();
+    vault.lock();
+
+    vault.unlock(&pw("p")).unwrap();
+    let mut filed: Vec<(String, String)> = vault
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.name, s.project))
+        .collect();
+    filed.sort();
+    let expected = [("A", "Quill"), ("B", "Quill"), ("C", "ÉLAN")];
+    assert_eq!(filed, expected.map(|(n, p)| (n.to_string(), p.to_string())));
+    assert_eq!(vault.list_projects().unwrap().len(), 2);
+}
+
+#[test]
+fn an_edit_must_meet_the_same_limits_as_a_new_secret() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    let id = vault
+        .create_secret(api_key("K", "P", Environment::Production, "v"))
+        .unwrap()
+        .id;
+    let refused = |vault: &mut Vault, update: SecretUpdate| {
+        assert!(matches!(
+            vault.update_secret(id, update),
+            Err(Error::InvalidInput(_))
+        ));
+    };
+    refused(
+        &mut vault,
+        SecretUpdate {
+            name: Some("n".repeat(1000)),
+            ..SecretUpdate::default()
+        },
+    );
+    refused(
+        &mut vault,
+        SecretUpdate {
+            provider: Some(Some("p".repeat(1000))),
+            ..SecretUpdate::default()
+        },
+    );
+    assert_eq!(vault.reveal(id).unwrap().name, "K");
+}
+
+#[test]
+fn pairing_again_keeps_the_device_name_and_an_impostor_is_refused() {
+    let t = temp();
+    let mut vault = Vault::create(&t.path, &pw("p"), FAST).unwrap();
+    vault
+        .add_trusted_device("device-1", &[1u8; 32], "device-1")
+        .unwrap();
+    vault.rename_trusted_device("device-1", "Phone").unwrap();
+    vault.mark_device_synced(&[1u8; 32]).unwrap();
+    assert!(vault.list_trusted_devices().unwrap()[0]
+        .last_sync_ms
+        .is_some());
+
+    vault
+        .add_trusted_device("device-1", &[1u8; 32], "device-1")
+        .unwrap();
+    let listed = vault.list_trusted_devices().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "Phone");
+
+    assert!(vault
+        .add_trusted_device("device-1", &[9u8; 32], "x")
+        .is_err());
+    assert!(vault
+        .add_trusted_device("bad id\n", &[9u8; 32], "x")
+        .is_err());
+    assert_eq!(
+        vault.trusted_fingerprints().unwrap(),
+        vec![[1u8; 32].to_vec()]
+    );
+}

@@ -2,13 +2,19 @@ import * as React from "react";
 import { Eye, EyeOff, FileUp, Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Field, Input, Modal, Select } from "@/components/envryn/ui";
-import { secretTypes, type Environment, type SecretType } from "@/lib/envryn-data";
+import {
+  environmentLabel,
+  environmentOrder,
+  secretTypes,
+  type Environment,
+  type SecretType,
+} from "@/lib/envryn-data";
+import { parseEnvFile } from "@/lib/env-file";
+import { expectFilePicker } from "@/lib/platform";
 import type { ImportPreset } from "@/components/envryn/vault-context";
-import { useCreateSecret, useProjects } from "@/lib/use-vault";
+import { useProjects, useSaveSecret } from "@/lib/use-vault";
 import { dateInputToMs, KIND_TO_TYPE } from "@/lib/vault-repository";
 import * as ipc from "@/lib/ipc";
-
-const ENVIRONMENTS: Environment[] = ["Development", "Staging", "Production", "—"];
 
 interface ParsedEntry {
   key: string;
@@ -16,34 +22,8 @@ interface ParsedEntry {
   type: SecretType;
   include: boolean;
   revealed: boolean;
-}
-
-/**
- * `.env` line grammar: optional leading `export `, a bare or quoted value,
- * `#` comments, and blank lines. Deliberately not a full parser -- a `.env`
- * file with genuinely exotic syntax (multi-line values, `${VAR}` expansion)
- * is rare enough that silently skipping the line it can't parse is safer
- * than guessing at it.
- */
-export function parseEnvText(text: string): { key: string; value: string }[] {
-  const entries: { key: string; value: string }[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const match = /^(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
-    if (!match?.[1] || match[2] === undefined) continue;
-    const key = match[1];
-    let value = match[2].trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (!key || !value) continue;
-    entries.push({ key, value });
-  }
-  return entries;
+  /** Something the user should know about this line, such as why it failed. */
+  problem?: string;
 }
 
 /**
@@ -62,7 +42,7 @@ async function detectTypes(draft: ParsedEntry[]): Promise<void> {
 }
 
 function envImportDescription(stage: "paste" | "review", entryCount: number): string {
-  if (stage === "paste") return "Paste the contents below. Nothing leaves this device.";
+  if (stage === "paste") return "Paste the contents below. They are read on this device only.";
   return `Review ${entryCount} variable${entryCount === 1 ? "" : "s"} before saving.`;
 }
 
@@ -76,7 +56,7 @@ export function EnvImportModal({
   preset?: ImportPreset | undefined;
 }>) {
   const projects = useProjects();
-  const createSecret = useCreateSecret();
+  const saveSecret = useSaveSecret();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const [stage, setStage] = React.useState<"paste" | "review">("paste");
@@ -85,18 +65,23 @@ export function EnvImportModal({
   const [environment, setEnvironment] = React.useState<Environment>("Development");
   const [expiresDate, setExpiresDate] = React.useState("");
   const [entries, setEntries] = React.useState<ParsedEntry[]>([]);
+  const [skipped, setSkipped] = React.useState<number[]>([]);
+  const [projectError, setProjectError] = React.useState<string | undefined>();
   const [classifying, setClassifying] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
   const [dragOver, setDragOver] = React.useState(false);
 
   React.useEffect(() => {
-    if (!open) return;
+    // On close as well as on open, so no value stays in memory behind it.
     setStage("paste");
     setText("");
+    setEntries([]);
+    setSkipped([]);
+    if (!open) return;
+    setProjectError(undefined);
     setProject(preset?.project ?? "");
     setEnvironment(preset?.environment ?? "Development");
     setExpiresDate("");
-    setEntries([]);
     setImporting(false);
     setDragOver(false);
   }, [open, preset]);
@@ -124,19 +109,29 @@ export function EnvImportModal({
 
   /** Parse the pasted/dropped text, detect each entry's type, then review. */
   async function parseAndClassify() {
-    const parsed = parseEnvText(text);
-    if (parsed.length === 0) {
+    const parsed = parseEnvFile(text);
+    if (parsed.entries.length === 0) {
       toast("No KEY=VALUE lines were found in that text.");
       return;
     }
+    if (!project.trim()) {
+      setProjectError("Name a project for these secrets.");
+      return;
+    }
 
-    const draft: ParsedEntry[] = parsed.map(({ key, value }) => ({
-      key,
-      value,
-      type: "Environment",
-      include: true,
-      revealed: false,
-    }));
+    // When a name is set twice, programs use the last one.
+    const lastIndex = new Map(parsed.entries.map(({ key }, index) => [key, index]));
+    const draft: ParsedEntry[] = parsed.entries.map(({ key, value }, index) => {
+      const repeated = lastIndex.get(key) !== index;
+      return {
+        key,
+        value,
+        type: "Environment",
+        include: !repeated,
+        revealed: false,
+        ...(repeated ? { problem: "Set again further down" } : {}),
+      };
+    });
 
     setClassifying(true);
     try {
@@ -146,6 +141,7 @@ export function EnvImportModal({
     }
 
     setEntries(draft);
+    setSkipped(parsed.skipped);
     setStage("review");
   }
 
@@ -171,44 +167,42 @@ export function EnvImportModal({
       toast("Select at least one variable to import.");
       return;
     }
-    if (!project.trim()) {
-      toast("Name a project for these secrets.");
-      return;
-    }
 
     const expiresMs = expiresDate ? dateInputToMs(expiresDate) : null;
 
     setImporting(true);
-    let succeeded = 0;
-    const failedKeys: string[] = [];
-    for (const entry of selected) {
-      try {
-        await createSecret.mutateAsync({
-          name: entry.key,
-          project: project.trim(),
-          environment,
-          type: entry.type,
-          value: entry.value,
-          expiresMs,
-          notes: "",
-          // Import is an action, not a useful permanent category. Do not add
-          // a visible tag to every environment variable unless the user
-          // explicitly chooses one later.
-          tags: [],
-        });
-        succeeded += 1;
-      } catch {
-        failedKeys.push(entry.key);
-      }
-    }
+    const errors = await saveSecret.createMany(
+      selected.map((entry) => ({
+        name: entry.key,
+        project: project.trim(),
+        environment,
+        type: entry.type,
+        value: entry.value,
+        expiresMs,
+        notes: "",
+        // Import is an action, not a useful permanent category. Do not add
+        // a visible tag to every environment variable unless the user
+        // explicitly chooses one later.
+        tags: [],
+      })),
+    );
     setImporting(false);
 
-    if (failedKeys.length === 0) {
-      toast(`Imported ${succeeded} secret${succeeded === 1 ? "" : "s"}.`);
+    // Keep only what failed on screen, so trying again cannot save the
+    // others a second time.
+    const failed = selected.flatMap((entry, index) => {
+      const problem = errors[index];
+      return problem ? [{ ...entry, problem }] : [];
+    });
+    if (failed.length === 0) {
+      toast(`Imported ${selected.length} secret${selected.length === 1 ? "" : "s"}.`);
       onOpenChange(false);
-    } else {
-      toast(`Imported ${succeeded} of ${selected.length}. Failed: ${failedKeys.join(", ")}.`);
+      return;
     }
+    setEntries(failed);
+    toast(`Imported ${selected.length - failed.length} of ${selected.length}.`, {
+      description: "The ones still listed could not be saved.",
+    });
   }
 
   const includedCount = entries.filter((e) => e.include).length;
@@ -218,6 +212,7 @@ export function EnvImportModal({
       open={open}
       onOpenChange={onOpenChange}
       width={stage === "review" ? "sm:max-w-[640px]" : "sm:max-w-[460px]"}
+      keepOpen
       title="Import a .env file"
       description={envImportDescription(stage, entries.length)}
       footer={
@@ -231,7 +226,12 @@ export function EnvImportModal({
         ) : (
           <>
             <Button onClick={() => setStage("paste")}>Back</Button>
-            <Button variant="primary" loading={importing} onClick={() => void runImport()}>
+            <Button
+              variant="primary"
+              loading={importing}
+              disabled={includedCount === 0}
+              onClick={() => void runImport()}
+            >
               Import {includedCount} secret{includedCount === 1 ? "" : "s"}
             </Button>
           </>
@@ -262,6 +262,7 @@ export function EnvImportModal({
               <textarea
                 aria-label=".env contents"
                 autoFocus
+                spellCheck={false}
                 rows={9}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
@@ -288,7 +289,13 @@ export function EnvImportModal({
                   event.target.value = "";
                 }}
               />
-              <Button size="sm" onClick={() => fileInputRef.current?.click()}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  expectFilePicker();
+                  fileInputRef.current?.click();
+                }}
+              >
                 <Upload />
                 Choose .env file
               </Button>
@@ -304,14 +311,18 @@ export function EnvImportModal({
             </div>
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Project" hint="Type a new name to start a project.">
+            <Field label="Project" hint="Type a new name to start a project." error={projectError}>
               <Input
                 value={project}
-                list="envryn-projects"
-                onChange={(event) => setProject(event.target.value)}
+                invalid={Boolean(projectError)}
+                list="envryn-import-projects"
+                onChange={(event) => {
+                  setProject(event.target.value);
+                  setProjectError(undefined);
+                }}
                 placeholder="e.g. Rescripto"
               />
-              <datalist id="envryn-projects">
+              <datalist id="envryn-import-projects">
                 {projects.map((p) => (
                   <option key={p.id} value={p.name} />
                 ))}
@@ -322,16 +333,15 @@ export function EnvImportModal({
                 value={environment}
                 onChange={(event) => setEnvironment(event.target.value as Environment)}
               >
-                {ENVIRONMENTS.map((env) => (
-                  <option key={env}>{env}</option>
+                {environmentOrder.map((env) => (
+                  <option key={env} value={env}>
+                    {environmentLabel(env)}
+                  </option>
                 ))}
               </Select>
             </Field>
           </div>
-          <Field
-            label="Expires"
-            hint="Optional. Applies to every variable imported -- handy for tokens that lapse together."
-          >
+          <Field label="Expires" hint="Optional. Applies to every variable you import.">
             <div className="flex items-center gap-2">
               <Input
                 type="date"
@@ -353,16 +363,24 @@ export function EnvImportModal({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="flex items-center gap-1.5 text-[10.5px] text-subtle-foreground">
-            <Sparkles className="size-3" />
-            Types were matched from known key formats and variable names -- check them before
-            importing.
-          </div>
-          <div className="max-h-[360px] overflow-y-auto rounded-md border border-border">
+          <p className="flex items-center gap-1.5 text-[11px] text-subtle-foreground">
+            <Sparkles className="size-3 shrink-0" />
+            Types were guessed from key formats and variable names. Check them before importing.
+          </p>
+          {skipped.length > 0 && (
+            <p role="status" className="text-[11.5px] text-warning">
+              {skipped.length === 1 ? "Line" : "Lines"} {skipped.slice(0, 8).join(", ")}
+              {skipped.length > 8 ? ` and ${skipped.length - 8} more` : ""} had no variable with a
+              value and {skipped.length === 1 ? "was" : "were"} left out.
+            </p>
+          )}
+          <div className="max-h-[360px] overflow-auto rounded-md border border-border">
             <table className="w-full text-left text-[12px]">
-              <thead className="sticky top-0 bg-surface-2 text-[10.5px] uppercase tracking-wide text-subtle-foreground">
+              <thead className="sticky top-0 bg-surface-2 text-[11px] uppercase tracking-wide text-subtle-foreground">
                 <tr>
-                  <th className="w-8 px-2.5 py-1.5"></th>
+                  <th className="w-8 px-2.5 py-1.5">
+                    <span className="sr-only">Import</span>
+                  </th>
                   <th className="px-2.5 py-1.5">Name</th>
                   <th className="px-2.5 py-1.5">Value</th>
                   <th className="w-[140px] px-2.5 py-1.5">Type</th>
@@ -379,19 +397,30 @@ export function EnvImportModal({
                         aria-label={`Import ${entry.key}`}
                       />
                     </td>
-                    <td className="px-2.5 py-1.5 font-mono">{entry.key}</td>
+                    <td className="break-all px-2.5 py-1.5 font-mono">
+                      {entry.key}
+                      {entry.problem && (
+                        <span className="block font-sans text-[11px] text-warning">
+                          {entry.problem}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-2.5 py-1.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate font-mono text-muted-foreground">
-                          {entry.revealed
-                            ? entry.value
-                            : "•".repeat(Math.min(entry.value.length, 16))}
+                        <span
+                          className={
+                            entry.revealed
+                              ? "break-all font-mono text-muted-foreground"
+                              : "truncate font-mono text-muted-foreground"
+                          }
+                        >
+                          {entry.revealed ? entry.value : "•".repeat(12)}
                         </span>
                         <button
                           type="button"
                           onClick={() => toggleReveal(index)}
-                          aria-label={entry.revealed ? "Hide value" : "Show value"}
-                          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
+                          aria-label={`${entry.revealed ? "Hide" : "Show"} value of ${entry.key}`}
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
                         >
                           {entry.revealed ? (
                             <EyeOff className="size-3" />

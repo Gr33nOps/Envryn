@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as React from "react";
 import {
   AUTO_SYNC_INTERVAL_MS,
   runAutoSyncPass,
@@ -37,6 +39,10 @@ beforeEach(() => {
   ]);
   syncPeer.mockResolvedValue({ records_applied: 0, records_sent: 0, conflicts: 0 });
 });
+
+const client = new QueryClient();
+const wrapper = ({ children }: { children: React.ReactNode }) =>
+  React.createElement(QueryClientProvider, { client }, children);
 
 describe("syncResultMessage", () => {
   it("counts both directions instead of reporting 0 after a push", () => {
@@ -90,7 +96,7 @@ describe("useAutoSync", () => {
 
   it("syncs shortly after mounting and then on every interval, until unmounted", async () => {
     isTauri.mockReturnValue(true);
-    const { unmount } = renderHook(() => useAutoSync());
+    const { unmount } = renderHook(() => useAutoSync(), { wrapper });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(syncPeer).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(AUTO_SYNC_INTERVAL_MS);
@@ -103,14 +109,14 @@ describe("useAutoSync", () => {
   it("stays silent when a pass fails, and never runs outside the desktop or phone app", async () => {
     isTauri.mockReturnValue(true);
     settingsGet.mockRejectedValue(new Error("locked"));
-    const { unmount } = renderHook(() => useAutoSync());
+    const { unmount } = renderHook(() => useAutoSync(), { wrapper });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(syncPeer).not.toHaveBeenCalled();
     unmount();
 
     isTauri.mockReturnValue(false);
     settingsGet.mockClear();
-    renderHook(() => useAutoSync());
+    renderHook(() => useAutoSync(), { wrapper });
     await vi.advanceTimersByTimeAsync(AUTO_SYNC_INTERVAL_MS);
     expect(settingsGet).not.toHaveBeenCalled();
   });
@@ -118,7 +124,7 @@ describe("useAutoSync", () => {
   it("does not sync while the app is in the background, and catches up when it returns", async () => {
     isTauri.mockReturnValue(true);
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    renderHook(() => useAutoSync());
+    renderHook(() => useAutoSync(), { wrapper });
     await vi.advanceTimersByTimeAsync(AUTO_SYNC_INTERVAL_MS);
     expect(syncPeer).not.toHaveBeenCalled();
 

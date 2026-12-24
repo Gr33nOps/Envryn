@@ -32,6 +32,13 @@ pub fn spawn(app: AppHandle) {
 }
 
 fn tick(app: &AppHandle) {
+    // Nothing to lock, so nothing to measure or read from disk.
+    let unlocked = app
+        .try_state::<VaultState>()
+        .is_some_and(|state| state.is_unlocked());
+    if !unlocked {
+        return;
+    }
     let Ok(idle_seconds) = envryn_core::platform::idle_seconds() else {
         // No implementation on this platform, or the OS call failed. Neither
         // is a reason to stop polling -- just nothing to act on this tick.
@@ -46,7 +53,7 @@ fn tick(app: &AppHandle) {
     lock_now(app);
 }
 
-/// Lock the vault, stop the AI worker, and notify the frontend -- the one
+/// Lock the vault and notify the frontend -- the one
 /// lock sequence both `tick` (idle poll) and `watch_session_lock` (direct
 /// Windows session-lock event) trigger. A no-op if the vault is already
 /// locked, so either trigger can fire redundantly (both an idle timeout and
@@ -96,7 +103,11 @@ pub fn watch_session_lock(app: AppHandle) {
         };
         let hwnd = hwnd.0 as isize;
         let result = envryn_core::platform::watch_session_lock(hwnd, move || {
-            lock_now(&app);
+            // On its own thread: this callback runs inside the window
+            // procedure, and waiting there for a command that holds the vault
+            // would freeze the window.
+            let app = app.clone();
+            std::thread::spawn(move || lock_now(&app));
         });
         if result.is_err() {
             eprintln!(

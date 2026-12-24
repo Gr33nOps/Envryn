@@ -18,11 +18,11 @@ uses it rather than assembling an equivalent from parts.
 | Record and key-wrap AEAD | XChaCha20-Poly1305 | `chacha20poly1305` |
 | Duplicate fingerprints | HMAC-SHA256 (truncated to 128 bits) | `hmac`, `sha2` |
 | Device identity | Ed25519 | `ed25519-dalek` |
-| Pairing key agreement (QR path) | X25519 ECDH | `x25519-dalek` |
+| Pairing key agreement (QR path, not offered in the app yet) | X25519 ECDH | `x25519-dalek` |
 | Pairing key agreement (manual code path) | SPAKE2 | `spake2` |
 | Transport | TLS 1.3, mutual auth | `rustls` |
 | Randomness | OS CSPRNG | `getrandom` / `rand_core::OsRng` |
-| Database at rest | SQLCipher (AES-256-CBC + HMAC-SHA512) | `rusqlite` with SQLCipher |
+| Database at rest | Every record sealed individually with the record AEAD above. The file itself is plain SQLite; SQLCipher is planned, not built (section 3.1) | `rusqlite` (bundled SQLite) |
 
 **No other cryptographic implementation is permitted in the codebase.** `cargo-deny` blocks
 alternative crypto crates from entering the dependency tree; adding one requires amending
@@ -59,7 +59,7 @@ Master Password
    |
    +- HKDF-SHA256(VMK, info="envryn/v1/record")      -> Record Key
    +- HKDF-SHA256(VMK, info="envryn/v1/fingerprint") -> Fingerprint Key
-   +- HKDF-SHA256(VMK, info="envryn/v1/sqlcipher")   -> Database page key
+   +- HKDF-SHA256(VMK, info="envryn/v1/sqlcipher")   -> Database page key (reserved, unused)
    +- HKDF-SHA256(VMK, info="envryn/v1/backup")      -> Backup subkey
 ```
 
@@ -253,11 +253,12 @@ application-layer authorisation check that a future refactor could accidentally 
 ## 7. Pairing
 
 **Implemented and tested** (`crates/envryn-core/src/sync/pairing.rs`,
-`crates/envryn-core/src/sync/handshake.rs`). Both paths establish a shared secret, derive a
+`crates/envryn-core/src/sync/handshake.rs`). The app offers only the manual code path, on both
+Windows and Android; the QR path exists in the core library and has no screen yet. Both paths establish a shared secret, derive a
 6-digit SAS, require the human to confirm the SAS matches on both screens, and only then
 transfer the VMK.
 
-### QR path (Windows to Android)
+### QR path (core library only)
 
 The QR code carries: device id, certificate fingerprint, and a LAN address to connect to.
 **This is a deliberate simplification from an earlier draft of this document**, which
@@ -269,9 +270,9 @@ network exchange). This costs nothing: an active man-in-the-middle substituting 
 transit is still caught by the SAS comparison either way, and the QR's real job - an
 authenticated, out-of-band channel for the address and claimed identity - is unaffected.
 
-### Manual code path (Windows to Windows)
+### Manual code path (every pairing today)
 
-There is no camera, so the user types a short code. **A short code cannot safely key a plain
+The user types a short code shown on the other device. **A short code cannot safely key a plain
 ECDH**: an attacker who intercepts the exchange could brute-force a 6- or 8-character code
 offline at leisure. This path therefore uses **SPAKE2** in its symmetric mode (`spake2` crate,
 `Spake2::start_symmetric`) - a password-authenticated key exchange designed for exactly this

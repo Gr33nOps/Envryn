@@ -89,6 +89,8 @@ export function MobileNavigation({ onLock }: Readonly<{ onLock: () => void }>) {
         <button
           type="button"
           className={cn("mobile-nav-item", moreOpen && "mobile-nav-item--active")}
+          aria-haspopup="dialog"
+          aria-expanded={moreOpen}
           onClick={() => setMoreOpen(true)}
         >
           <Menu />

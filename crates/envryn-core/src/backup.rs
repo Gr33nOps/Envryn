@@ -123,8 +123,9 @@ pub fn restore(file: &[u8], password: &Zeroizing<String>) -> Result<Vec<SecretRe
     ) as usize;
     offset += LENGTH_PREFIX_LEN;
 
-    let header_bytes = file
-        .get(offset..offset + header_len)
+    let header_bytes = offset
+        .checked_add(header_len)
+        .and_then(|end| file.get(offset..end))
         .ok_or(Error::InvalidInput("the backup file is truncated"))?;
     let header: Header = serde_json::from_slice(header_bytes)
         .map_err(|_| Error::InvalidInput("the backup header is corrupt"))?;
@@ -184,6 +185,18 @@ mod tests {
         let file = create(&records, &pw("backup-password")).unwrap();
         let recovered = restore(&file, &pw("backup-password")).unwrap();
         assert_eq!(recovered, records);
+    }
+
+    /// A header length near the integer limit must be refused, not overflow.
+    #[test]
+    fn an_absurd_header_length_is_refused() {
+        let mut file = MAGIC.to_vec();
+        file.extend_from_slice(&u32::MAX.to_le_bytes());
+        file.extend_from_slice(b"{}");
+        assert!(matches!(
+            restore(&file, &pw("p")),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     #[test]

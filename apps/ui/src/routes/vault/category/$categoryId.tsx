@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { categories } from "@/lib/envryn-data";
+import { findCategory } from "@/lib/envryn-data";
 import { useSecretList } from "@/lib/use-vault";
 import { SecretList } from "@/components/envryn/SecretList";
 import { useVaultUI } from "@/components/envryn/vault-context";
@@ -9,7 +9,7 @@ import { Button, EmptyState, SearchField } from "@/components/envryn/ui";
 
 export const Route = createFileRoute("/vault/category/$categoryId")({
   loader: ({ params }) => {
-    const category = categories[params.categoryId as keyof typeof categories];
+    const category = findCategory(params.categoryId);
     if (!category) throw notFound();
     return category;
   },
@@ -23,8 +23,9 @@ function CategoryView() {
   const [query, setQuery] = React.useState("");
   const allItems = secrets.filter((secret) => category.types.includes(secret.type));
   const normalizedQuery = query.trim().toLowerCase();
+  const add = () => openAdd(category.types[0] ? { type: category.types[0] } : undefined);
   const items = allItems.filter((secret) =>
-    [secret.name, secret.project, secret.type, secret.provider ?? ""]
+    [secret.name, secret.project, secret.type, secret.provider ?? "", ...(secret.tags ?? [])]
       .join(" ")
       .toLowerCase()
       .includes(normalizedQuery),
@@ -47,7 +48,7 @@ function CategoryView() {
             </p>
           </div>
           {allItems.length > 0 && (
-            <Button variant="primary" size="lg" onClick={() => openAdd()}>
+            <Button variant="primary" size="lg" onClick={add}>
               <Plus />
               Add secret
             </Button>
@@ -78,7 +79,7 @@ function CategoryView() {
                   Clear search
                 </Button>
               ) : (
-                <Button variant="primary" onClick={() => openAdd()}>
+                <Button variant="primary" onClick={add}>
                   <Plus />
                   Add secret
                 </Button>

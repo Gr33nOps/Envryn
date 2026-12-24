@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use windows::core::HSTRING;
 use windows::Win32::Foundation::{
-    LocalFree, HANDLE, HGLOBAL, HLOCAL, HWND, LPARAM, LRESULT, WPARAM,
+    GlobalFree, LocalFree, HANDLE, HGLOBAL, HLOCAL, HWND, LPARAM, LRESULT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR};
 use windows::Win32::Security::Cryptography::{
@@ -215,13 +215,16 @@ pub fn set_clipboard_text_excluded(text: &str) -> Result<()> {
 
         EmptyClipboard().map_err(|_| Error::Internal("clipboard unavailable"))?;
 
-        let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        // Our own copy of the secret, wiped when this returns.
+        let utf16: Zeroizing<Vec<u16>> =
+            Zeroizing::new(text.encode_utf16().chain(std::iter::once(0)).collect());
         let byte_len = utf16.len() * std::mem::size_of::<u16>();
 
         let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len)
             .map_err(|_| Error::Internal("clipboard allocation failed"))?;
         let ptr = GlobalLock(hmem);
         if ptr.is_null() {
+            let _ = GlobalFree(Some(hmem));
             return Err(Error::Internal("clipboard lock failed"));
         }
         // SAFETY: `ptr` was just allocated with exactly `byte_len` bytes and
@@ -235,9 +238,12 @@ pub fn set_clipboard_text_excluded(text: &str) -> Result<()> {
         let _ = GlobalUnlock(hmem);
 
         // Ownership of `hmem` transfers to the clipboard on success; it must
-        // not be freed by us afterwards.
-        SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hmem.0)))
-            .map_err(|_| Error::Internal("clipboard write failed"))?;
+        // not be freed by us afterwards. On failure it is still ours, and it
+        // holds the secret.
+        if SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hmem.0))).is_err() {
+            let _ = GlobalFree(Some(hmem));
+            return Err(Error::Internal("clipboard write failed"));
+        }
 
         let exclude_format = RegisterClipboardFormatW(&HSTRING::from(EXCLUDE_FORMAT_NAME));
         if exclude_format != 0 {
@@ -245,7 +251,9 @@ pub fn set_clipboard_text_excluded(text: &str) -> Result<()> {
             // this format; only its presence matters. A failure to set it
             // does not affect the primary copy, so it is not propagated.
             if let Ok(marker) = GlobalAlloc(GMEM_MOVEABLE, 1) {
-                let _ = SetClipboardData(exclude_format, Some(HANDLE(marker.0)));
+                if SetClipboardData(exclude_format, Some(HANDLE(marker.0))).is_err() {
+                    let _ = GlobalFree(Some(marker));
+                }
             }
         }
 

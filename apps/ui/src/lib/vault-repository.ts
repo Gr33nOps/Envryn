@@ -1,4 +1,11 @@
-import type { Device, Environment, Project, Secret, SecretType } from "./envryn-data";
+import {
+  typeFields,
+  type Device,
+  type Environment,
+  type Project,
+  type Secret,
+  type SecretType,
+} from "./envryn-data";
 import * as ipc from "./ipc";
 
 export type CreateSecretInput = Omit<Secret, "id" | "created" | "updated"> & {
@@ -19,12 +26,13 @@ export type UpdateSecretInput = Partial<CreateSecretInput>;
 export interface VaultRepository {
   listSecrets(): Promise<Secret[]>;
   searchSecrets(query: string): Promise<Secret[]>;
+  /** The one value worth pasting somewhere, e.g. a database's password. */
   revealSecret(id: string): Promise<string>;
   revealSecretRecord(id: string): Promise<ipc.SecretRecord>;
   listDevices(): Promise<Device[]>;
   listProjects(): Promise<Project[]>;
   createProject(name: string): Promise<Project>;
-  renameProject(id: string, name: string): Promise<Project>;
+  renameProject(name: string, newName: string): Promise<Project>;
   /** Delete a project and every secret in it; resolves to how many secrets were removed. */
   deleteProject(name: string): Promise<number>;
   renameDevice(deviceId: string, name: string): Promise<Device>;
@@ -72,11 +80,10 @@ const toRustEnvironment = (env: Environment): ipc.RustEnvironment =>
 /**
  * Build a payload from the UI's single `value` string.
  *
- * Multi-field kinds Database, SSH, and OAuth genuinely need separate inputs,
- * and the form does not collect them yet. Rather than guess at parsing a URL
- * into host/port/user/password -- which would silently mis-file credentials --
- * those kinds are stored as a Note payload until the form is extended, so
- * nothing is lost and nothing is fabricated.
+ * A Database value may be a whole connection URL, as in an imported
+ * `DATABASE_URL`. It is stored as it is: splitting it would drop the scheme and
+ * options, and the app that needs it wants the original back.
+ * [`payloadFields`] knows to show it whole.
  *
  * `EnvVar`'s `key` (the variable name itself, e.g. `DATABASE_URL`) is distinct
  * from the vault's display `name` in principle, but the form collects only one
@@ -118,7 +125,8 @@ export function buildSecretPayload(
       return {
         kind: "Ssh",
         private_key: value,
-        passphrase: fields["Passphrase"]?.trim() || null,
+        // Not trimmed: a space can be part of a passphrase.
+        passphrase: fields["Passphrase"] || null,
         host: fields["Host"]?.trim() || null,
         username: fields["Username"]?.trim() || null,
       };
@@ -199,29 +207,95 @@ export function payloadEditableFields(payload: ipc.SecretPayload): Record<string
 }
 
 /**
- * Present a payload as one display string.
+ * What "Copy" puts on the clipboard: the value a form or a config file asks
+ * for. Everything else in the record has its own copy button once revealed.
+ *
+ * Used only on an explicit copy, never in a list.
+ */
+export function payloadToCopy(payload: ipc.SecretPayload): string {
+  if (payload.kind === "Custom" && payload.fields.length > 1) {
+    return payload.fields.map((f) => `${f.label}: ${f.value}`).join("\n");
+  }
+  return payloadPrimaryValue(payload);
+}
+
+export interface PayloadField {
+  label: string;
+  value: string;
+}
+
+/**
+ * Every stored part of a payload, main value first, leaving out empty ones.
  *
  * Used only after an explicit reveal, never in a list.
  */
-export function payloadToDisplay(payload: ipc.SecretPayload): string {
-  switch (payload.kind) {
-    case "ApiKey":
-    case "Token":
-    case "EnvVar":
-      return payload.value;
-    case "Note":
-      return payload.body;
-    case "Database":
-      return `${payload.username}@${payload.host}:${payload.port}/${payload.database}`;
-    case "Ssh":
-      return payload.private_key;
-    case "OAuth":
-      return payload.client_secret;
-    case "Webhook":
-      return payload.secret;
-    case "Custom":
-      return payload.fields.map((f) => `${f.label}: ${f.value}`).join("\n");
-  }
+export function payloadFields(payload: ipc.SecretPayload): PayloadField[] {
+  const fields = (): PayloadField[] => {
+    switch (payload.kind) {
+      case "ApiKey":
+      case "Token":
+        return [{ label: "Value", value: payload.value }];
+      case "EnvVar":
+        return [
+          { label: "Value", value: payload.value },
+          { label: "Variable name", value: payload.key },
+        ];
+      case "Note":
+        return [{ label: "Note", value: payload.body }];
+      case "Database": {
+        // No host usually means the value is a whole connection URL.
+        if (!payload.host) {
+          return [
+            { label: "Value", value: payload.password },
+            { label: "Database", value: payload.database },
+            { label: "Username", value: payload.username },
+          ];
+        }
+        const user = payload.username ? `${payload.username}@` : "";
+        const database = payload.database ? `/${payload.database}` : "";
+        return [
+          { label: "Password", value: payload.password },
+          { label: "Connection", value: `${user}${payload.host}:${payload.port}${database}` },
+        ];
+      }
+      case "Ssh":
+        return [
+          { label: "Private key", value: payload.private_key },
+          { label: "Host", value: payload.host ?? "" },
+          { label: "Username", value: payload.username ?? "" },
+          { label: "Passphrase", value: payload.passphrase ?? "" },
+        ];
+      case "OAuth":
+        return [
+          { label: "Client secret", value: payload.client_secret },
+          { label: "Client ID", value: payload.client_id },
+        ];
+      case "Webhook":
+        return [
+          { label: "Signing secret", value: payload.secret },
+          { label: "Endpoint", value: payload.endpoint },
+        ];
+      case "Custom":
+        return payload.fields;
+    }
+  };
+  return fields().filter((field) => field.value !== "");
+}
+
+/**
+ * What a payload holds that another type has no place for, by label.
+ *
+ * Changing the type of a saved secret drops these, so the form says which.
+ */
+export function fieldsLostByChangingType(payload: ipc.SecretPayload, type: SecretType): string[] {
+  if (type === "Custom" || type === KIND_TO_TYPE[payload.kind]) return [];
+  const kept = new Set(typeFields[type] ?? []);
+  // Only the first custom field carries over, as the value.
+  const extra =
+    payload.kind === "Custom"
+      ? payload.fields.slice(1).map((field) => [field.label, field.value] as const)
+      : Object.entries(payloadEditableFields(payload));
+  return extra.filter(([label, value]) => value && !kept.has(label)).map(([label]) => label);
 }
 
 const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -258,6 +332,8 @@ function toSecret(summary: ipc.SecretSummary): Secret {
     project: summary.project || "Unassigned",
     environment: toUiEnvironment(summary.environment),
     updated: relative(summary.updated_ms),
+    updatedMs: summary.updated_ms,
+    hasNotes: summary.has_notes,
     created: ABSOLUTE.format(new Date(summary.created_ms)),
     // Older environment imports automatically added a permanent `imported`
     // tag to every entry. It was provenance noise rather than a user-chosen
@@ -300,16 +376,23 @@ export interface ExpiryInfo {
   /** Full calendar date, e.g. "March 3, 2026". */
   date: string;
   tone: ExpiryTone;
-  /** Whole days until expiry; negative once past. */
+  /** Calendar days until the day it expires; negative once that day is past. */
   days: number;
+}
+
+/** Local days between two moments. Rounded, because a day can be 23 or 25 hours long. */
+function calendarDays(from: number, to: number): number {
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  return Math.round((midnight(to) - midnight(from)) / 86_400_000);
 }
 
 /** Describe an expiry timestamp for display, or `null` when there is none. */
 export function expiryInfo(ms: number | null | undefined): ExpiryInfo | null {
   if (ms == null) return null;
+  const now = Date.now();
   const date = ABSOLUTE.format(new Date(ms));
-  const days = Math.ceil((ms - Date.now()) / 86_400_000);
-  if (days < 0) return { label: "Expired", date, tone: "expired", days };
+  const days = calendarDays(now, ms);
+  if (ms < now) return { label: "Expired", date, tone: "expired", days };
   if (days === 0) return { label: "Expires today", date, tone: "soon", days };
   if (days <= 14) {
     return { label: `Expires in ${days} day${days === 1 ? "" : "s"}`, date, tone: "soon", days };
@@ -375,7 +458,7 @@ export const tauriVaultRepository: VaultRepository = {
   async revealSecret(id) {
     requireTauri();
     const record = await ipc.secretReveal(id);
-    return payloadToDisplay(record.payload);
+    return payloadToCopy(record.payload);
   },
 
   async revealSecretRecord(id) {
@@ -398,9 +481,9 @@ export const tauriVaultRepository: VaultRepository = {
     return toProject(await ipc.projectCreate(name));
   },
 
-  async renameProject(id, name) {
+  async renameProject(name, newName) {
     requireTauri();
-    return toProject(await ipc.projectRename(id, name));
+    return toProject(await ipc.projectRename(name, newName));
   },
 
   async deleteProject(name) {
@@ -427,7 +510,7 @@ export const tauriVaultRepository: VaultRepository = {
       payload:
         input.payload ??
         buildSecretPayload(input.type, input.value, input.name, {}, input.customFields),
-      notes: input.notes ?? null,
+      notes: input.notes?.trim() ? input.notes : null,
       tags: input.tags ?? [],
       provider: input.provider?.trim() || null,
       expires_ms: input.expiresMs ?? null,
@@ -473,5 +556,3 @@ export const tauriVaultRepository: VaultRepository = {
     return ipc.secretDuplicates(id);
   },
 };
-
-export const vaultRepository = tauriVaultRepository;

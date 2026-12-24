@@ -1,7 +1,13 @@
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowDownUp, ChevronDown, Plus, Upload } from "lucide-react";
-import { categories, type SecretType } from "@/lib/envryn-data";
+import {
+  categories,
+  environmentLabel,
+  environmentOrder,
+  findCategory,
+  type SecretType,
+} from "@/lib/envryn-data";
 import { useSecretList } from "@/lib/use-vault";
 import { SecretList } from "@/components/envryn/SecretList";
 import { useVaultUI } from "@/components/envryn/vault-context";
@@ -26,8 +32,7 @@ const filters = [
 
 function matchesFilter(secretType: SecretType, filter: string): boolean {
   if (filter === "all") return true;
-  const category = categories[filter as keyof typeof categories];
-  return category ? (category.types as SecretType[]).includes(secretType) : false;
+  return findCategory(filter)?.types.includes(secretType) ?? false;
 }
 
 function AllSecrets() {
@@ -44,7 +49,14 @@ function AllSecrets() {
       .filter((secret) => matchesFilter(secret.type, filter))
       .filter((secret) => environment === "all" || secret.environment === environment)
       .filter((secret) =>
-        [secret.name, secret.project, secret.environment, secret.type, secret.provider ?? ""]
+        [
+          secret.name,
+          secret.project,
+          secret.environment,
+          secret.type,
+          secret.provider ?? "",
+          ...(secret.tags ?? []),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(normalized),
@@ -67,7 +79,7 @@ function AllSecrets() {
               <span className="count-pill">{secrets.length}</span>
             </div>
             <p className="mt-1.5 max-w-[58ch] text-[12.5px] leading-relaxed text-muted-foreground">
-              Your local development credentials, organized by project and environment.
+              Your development credentials, organized by project and environment.
             </p>
           </div>
           {/* The empty state below already offers its own centered "Add secret" --
@@ -85,9 +97,9 @@ function AllSecrets() {
 
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-border/70 py-2.5">
           <span className="text-[11.5px] text-muted-foreground">
-            {items.length} of {secrets.length} secrets · Select a row to view or copy its value.
+            {items.length} of {secrets.length} secret{secrets.length === 1 ? "" : "s"} · Select a
+            row to view or copy its value.
           </span>
-          <span className="text-[11.5px] text-subtle-foreground">Changes save automatically</span>
         </div>
 
         <Panel className="overflow-visible">
@@ -107,15 +119,18 @@ function AllSecrets() {
                   className="filter-select"
                 >
                   <option value="all">All environments</option>
-                  <option value="Development">Development</option>
-                  <option value="Staging">Staging</option>
-                  <option value="Production">Production</option>
+                  {environmentOrder.map((env) => (
+                    <option key={env} value={env}>
+                      {environmentLabel(env)}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-subtle-foreground" />
               </label>
               <Button
                 variant="secondary"
                 size="md"
+                aria-label={`Sorted by ${sortNewest ? "newest" : "oldest"} first. Reverse the order`}
                 onClick={() => setSortNewest((value) => !value)}
               >
                 <ArrowDownUp />
@@ -161,7 +176,7 @@ function AllSecrets() {
             ) : query ? (
               <EmptyState
                 title={`No results for “${query}”`}
-                body="Try a different name, project, or provider."
+                body="Try a different name, project, provider, or tag."
                 action={
                   <Button variant="secondary" onClick={() => setQuery("")}>
                     Clear search
@@ -188,8 +203,8 @@ function AllSecrets() {
           ) : (
             <SecretList items={items} />
           )}
-          <div className="vault-list-footer flex items-center justify-between border-t border-border bg-background/35 px-3.5 py-2 text-[10.5px] text-subtle-foreground">
-            <span>Encrypted values stay on this device.</span>
+          <div className="vault-list-footer flex items-center justify-between border-t border-border bg-background/35 px-3.5 py-2 text-[11px] text-subtle-foreground">
+            <span>Stored encrypted on this device.</span>
             <div className="flex items-center gap-3">
               <button
                 type="button"

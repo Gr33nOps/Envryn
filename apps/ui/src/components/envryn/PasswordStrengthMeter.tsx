@@ -38,7 +38,7 @@ export function PasswordStrengthMeter({ password }: Readonly<{ password: string 
       </div>
       <p className="text-[11px] text-subtle-foreground">
         {result.label}
-        {result.suggestions.length > 0 ? ` -- ${result.suggestions[0]}` : ""}
+        {result.suggestions.length > 0 ? `. ${result.suggestions[0]}` : ""}
       </p>
     </div>
   );

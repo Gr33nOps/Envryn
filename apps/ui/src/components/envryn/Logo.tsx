@@ -49,7 +49,7 @@ export function Wordmark({
       <div className="leading-none">
         <div className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">Envryn</div>
         {subtitle && (
-          <div className="mt-0.5 font-mono text-[10px] tracking-tight text-subtle-foreground">
+          <div className="mt-0.5 font-mono text-[11px] tracking-tight text-subtle-foreground">
             {subtitle}
           </div>
         )}

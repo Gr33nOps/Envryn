@@ -226,7 +226,9 @@ impl DeviceIdentity {
             std::fs::create_dir_all(parent)
                 .map_err(|_| Error::Internal("could not create the identity directory"))?;
         }
-        std::fs::write(path, bytes)
+        // Atomic, because a half-written identity cannot be recovered: every
+        // paired device would have to be paired again.
+        crate::fsutil::write_atomic(path, &bytes)
             .map_err(|_| Error::Internal("could not write device identity"))?;
 
         Ok(Self {

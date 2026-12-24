@@ -1,52 +1,90 @@
 import * as React from "react";
 import { Eye, EyeOff, Plus, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button, Field, IconButton, Input, Modal, Select } from "@/components/envryn/ui";
-import { secretTypes, typeFields, type Environment, type Secret } from "@/lib/envryn-data";
-import { useCreateSecret, useProjects, useUpdateSecret } from "@/lib/use-vault";
+import {
+  Button,
+  Field,
+  FormError,
+  IconButton,
+  Input,
+  Modal,
+  Select,
+  Textarea,
+} from "@/components/envryn/ui";
+import {
+  environmentLabel,
+  environmentOrder,
+  secretTypes,
+  typeFields,
+  type Environment,
+  type Secret,
+  type SecretType,
+} from "@/lib/envryn-data";
+import { useProjects, useSaveSecret } from "@/lib/use-vault";
 import {
   buildSecretPayload,
   dateInputToMs,
+  fieldsLostByChangingType,
   KIND_TO_TYPE,
   msToDateInput,
   payloadEditableFields,
+  payloadFields,
   payloadPrimaryValue,
   tauriVaultRepository,
 } from "@/lib/vault-repository";
 import * as ipc from "@/lib/ipc";
 import { IpcError } from "@/lib/ipc";
 
-const ENVIRONMENTS: Environment[] = ["Development", "Staging", "Production", "—"];
-
-function valueFieldHint(editing: boolean, isNote: boolean): string {
+function valueFieldHint(editing: boolean, type: SecretType): string {
+  if (type === "Note") return "Write anything you want to keep private.";
+  if (type === "Custom") return "Give each value a name.";
   if (editing) return "Leave blank to keep the value you already stored.";
-  if (isNote) return "Write anything you want to keep private.";
   return "Paste the key, password, or token here.";
 }
 
-function saveValidationError({
+interface FormErrors {
+  name?: string | undefined;
+  value?: string | undefined;
+  port?: string | undefined;
+  /** Anything that is not about one field, such as a failed save. */
+  form?: string | undefined;
+}
+
+function validate({
   name,
   editing,
   type,
   value,
-  existingPayload,
+  port,
   customFields,
 }: Readonly<{
   name: string;
   editing: boolean;
-  type: string;
+  type: SecretType;
   value: string;
-  existingPayload: ipc.SecretPayload | null;
-  customFields: Array<{ label: string; value: string }>;
-}>): string | null {
-  if (!name.trim()) return "Add a name so you can find this later.";
-  if (!editing && type !== "Custom" && !value) return "Paste the value you want to store.";
-  if (editing && !existingPayload)
-    return "Wait for the existing secret to finish loading before saving.";
-  if (type === "Custom" && !customFields.some((field) => field.label.trim())) {
-    return "Add at least one named custom field.";
+  port: string;
+  customFields: { label: string; value: string }[];
+}>): FormErrors {
+  const errors: FormErrors = {};
+  if (!name.trim()) errors.name = "Add a name so you can find this later.";
+  if (type === "Custom") {
+    if (!customFields.some((field) => field.label.trim())) {
+      errors.value = "Add at least one named custom field.";
+    } else if (customFields.some((field) => !field.label.trim() && field.value)) {
+      errors.value = "Name every field that has a value.";
+    }
+  } else if (type === "Note") {
+    if (!value.trim()) errors.value = "Write something to store.";
+  } else if (!editing && !value) {
+    errors.value = "Paste the value you want to store.";
   }
-  return null;
+  if (type === "Database" && port.trim()) {
+    const number = Number(port);
+    if (!Number.isInteger(number) || number < 1 || number > 65535) {
+      errors.port = "Use a number from 1 to 65535.";
+    }
+  }
+  return errors;
 }
 
 function ValueFieldLabel({
@@ -68,7 +106,7 @@ function ValueFieldLabel({
           type="button"
           onClick={onSuggestType}
           disabled={suggesting}
-          className="inline-flex items-center gap-1 text-[10.5px] font-normal text-primary hover:text-foreground disabled:opacity-50"
+          className="inline-flex items-center gap-1 text-[11px] font-normal text-primary hover:text-foreground disabled:opacity-50"
         >
           <Sparkles className="size-3" />
           Suggest type
@@ -91,11 +129,10 @@ export function SecretFormModal({
   preset?: Partial<Secret> | undefined;
 }>) {
   const projects = useProjects();
-  const createSecret = useCreateSecret();
-  const updateSecret = useUpdateSecret();
+  const saveSecret = useSaveSecret();
   const editing = Boolean(secret);
 
-  const [type, setType] = React.useState<string>("API Key");
+  const [type, setType] = React.useState<SecretType>("API Key");
   const [name, setName] = React.useState("");
   const [project, setProject] = React.useState("");
   const [environment, setEnvironment] = React.useState<Environment>("Development");
@@ -109,7 +146,7 @@ export function SecretFormModal({
   const [existingPayload, setExistingPayload] = React.useState<ipc.SecretPayload | null>(null);
   const [loadingDetails, setLoadingDetails] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [errors, setErrors] = React.useState<FormErrors>({});
   const [suggesting, setSuggesting] = React.useState(false);
   const [suggestingName, setSuggestingName] = React.useState(false);
   const [showValue, setShowValue] = React.useState(false);
@@ -117,6 +154,7 @@ export function SecretFormModal({
   React.useEffect(() => {
     if (!open) {
       setValue("");
+      setNotes("");
       setExistingPayload(null);
       setFields({});
       setCustomFields([]);
@@ -130,7 +168,7 @@ export function SecretFormModal({
     // material, and fetching the plaintext just to populate a field the user
     // may not touch would put it on screen for no reason.
     setValue("");
-    setNotes(secret?.notes ?? "");
+    setNotes("");
     setTags((secret?.tags ?? []).join(", "));
     setProvider(secret?.provider ?? "");
     setExpiresDate(
@@ -147,7 +185,7 @@ export function SecretFormModal({
     setExistingPayload(null);
     setLoadingDetails(Boolean(secret));
     setSaving(false);
-    setError(null);
+    setErrors({});
     setShowValue(false);
 
     if (!secret) return;
@@ -171,7 +209,9 @@ export function SecretFormModal({
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "Could not load this secret.");
+          setErrors({
+            form: cause instanceof Error ? cause.message : "Could not load this secret.",
+          });
         }
       })
       .finally(() => {
@@ -183,6 +223,27 @@ export function SecretFormModal({
   }, [open, secret, preset]);
 
   const extra = typeFields[type] ?? [];
+  const lost = existingPayload ? fieldsLostByChangingType(existingPayload, type) : [];
+
+  /**
+   * Switch type without throwing away what was typed: extra fields are kept in
+   * case the user switches back, and the value moves to where it now belongs.
+   */
+  function changeType(next: SecretType) {
+    setType(next);
+    setErrors({});
+    const current = value || (existingPayload ? payloadPrimaryValue(existingPayload) : "");
+    if (next === "Custom" && !customFields.some((field) => field.label || field.value)) {
+      setCustomFields(
+        existingPayload ? payloadFields(existingPayload) : [{ label: "", value: current }],
+      );
+    } else if (type === "Custom" && !value) {
+      setValue(customFields[0]?.value ?? "");
+    } else if (next === "Note" && !value) {
+      // A note is edited in place, so it has to be there to be edited.
+      setValue(current);
+    }
+  }
 
   /**
    * Rule-based: the value's known prefix or shape first, then the variable
@@ -228,7 +289,7 @@ export function SecretFormModal({
         return;
       }
       setName(suggested);
-      setError(null);
+      setErrors({});
       toast(`Name: ${suggested}`);
     } catch (err) {
       toast(err instanceof IpcError ? err.message : "Could not check this value.");
@@ -238,18 +299,18 @@ export function SecretFormModal({
   }
 
   async function save() {
-    const validationError = saveValidationError({
+    // The stored value is still loading, or could not be read.
+    if (editing && !existingPayload) return;
+    const found = validate({
       name,
       editing,
       type,
       value,
-      existingPayload,
+      port: fields["Port"] ?? "",
       customFields,
     });
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
 
     const parsedTags = tags
       .split(",")
@@ -264,7 +325,7 @@ export function SecretFormModal({
     try {
       const storedValue = value || (existingPayload ? payloadPrimaryValue(existingPayload) : "");
       const payload = buildSecretPayload(
-        type as Secret["type"],
+        type,
         storedValue,
         name,
         fields,
@@ -275,30 +336,23 @@ export function SecretFormModal({
           : undefined,
       );
       if (editing && secret) {
-        await updateSecret.mutateAsync({
-          id: secret.id,
-          input: {
-            name: name.trim(),
-            project: project.trim(),
-            environment,
-            type: type as Secret["type"],
-            notes,
-            tags: parsedTags,
-            provider,
-            payload,
-            expiresMs,
-            // Only send a value when the user actually typed one, so leaving
-            // the field blank means "keep the existing secret" rather than
-            // silently overwriting it with an empty string.
-            ...(value ? { value } : {}),
-          },
-        });
-      } else {
-        await createSecret.mutateAsync({
+        await saveSecret.update(secret.id, {
           name: name.trim(),
           project: project.trim(),
           environment,
-          type: type as Secret["type"],
+          type,
+          notes,
+          tags: parsedTags,
+          provider,
+          payload,
+          expiresMs,
+        });
+      } else {
+        await saveSecret.create({
+          name: name.trim(),
+          project: project.trim(),
+          environment,
+          type,
           value,
           notes,
           tags: parsedTags,
@@ -312,9 +366,10 @@ export function SecretFormModal({
       onOpenChange(false);
       toast(editing ? "Secret updated" : "Secret saved");
     } catch (err) {
-      setError(
-        err instanceof IpcError ? err.message : "That could not be saved. Nothing was changed.",
-      );
+      setErrors({
+        form:
+          err instanceof IpcError ? err.message : "That could not be saved. Nothing was changed.",
+      });
     } finally {
       setSaving(false);
     }
@@ -325,6 +380,8 @@ export function SecretFormModal({
       open={open}
       onOpenChange={onOpenChange}
       width="sm:max-w-[460px]"
+      keepOpen
+      onSubmit={() => void save()}
       title={editing ? "Edit secret" : "Add a secret"}
       description={
         editing
@@ -335,10 +392,10 @@ export function SecretFormModal({
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
+            type="submit"
             variant="primary"
             loading={saving || loadingDetails}
-            disabled={loadingDetails}
-            onClick={() => void save()}
+            disabled={editing && !existingPayload}
           >
             {editing ? "Save changes" : "Save secret"}
           </Button>
@@ -346,6 +403,7 @@ export function SecretFormModal({
       }
     >
       <div className="space-y-4">
+        <FormError>{errors.form}</FormError>
         <Field
           label={
             !editing && type !== "Note" && value.trim() ? (
@@ -355,7 +413,7 @@ export function SecretFormModal({
                   type="button"
                   onClick={() => void suggestName()}
                   disabled={suggestingName}
-                  className="inline-flex items-center gap-1 text-[10.5px] font-normal text-primary hover:text-foreground disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-[11px] font-normal text-primary hover:text-foreground disabled:opacity-50"
                 >
                   <Sparkles className="size-3" />
                   Suggest name
@@ -366,16 +424,16 @@ export function SecretFormModal({
             )
           }
           hint="Use the name you will recognize in your project."
-          error={error ?? undefined}
+          error={errors.name}
         >
           <Input
             mono
             autoFocus
             value={name}
-            invalid={Boolean(error)}
+            invalid={Boolean(errors.name)}
             onChange={(event) => {
               setName(event.target.value);
-              setError(null);
+              setErrors((current) => ({ ...current, name: undefined }));
             }}
             placeholder="e.g. OPENAI_API_KEY"
           />
@@ -383,14 +441,7 @@ export function SecretFormModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="What kind is it?">
-            <Select
-              value={type}
-              onChange={(event) => {
-                setType(event.target.value);
-                setFields({});
-                setCustomFields(event.target.value === "Custom" ? [{ label: "", value: "" }] : []);
-              }}
-            >
+            <Select value={type} onChange={(event) => changeType(event.target.value as SecretType)}>
               {secretTypes.map((item) => (
                 <option key={item}>{item}</option>
               ))}
@@ -414,8 +465,10 @@ export function SecretFormModal({
               value={environment}
               onChange={(event) => setEnvironment(event.target.value as Environment)}
             >
-              {ENVIRONMENTS.map((env) => (
-                <option key={env}>{env}</option>
+              {environmentOrder.map((env) => (
+                <option key={env} value={env}>
+                  {environmentLabel(env)}
+                </option>
               ))}
             </Select>
           </Field>
@@ -430,7 +483,8 @@ export function SecretFormModal({
               onSuggestType={() => void suggestType()}
             />
           }
-          hint={valueFieldHint(editing, type === "Note")}
+          hint={valueFieldHint(editing, type)}
+          error={errors.value}
         >
           {type === "Custom" ? (
             <div className="space-y-2">
@@ -497,12 +551,12 @@ export function SecretFormModal({
               </div>
             </div>
           ) : type === "Note" ? (
-            <textarea
+            <Textarea
               aria-label="Note body"
               rows={4}
+              invalid={Boolean(errors.value)}
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              className="w-full rounded-md border border-input bg-surface px-2 py-1.5 font-mono text-[12px] placeholder:text-subtle-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
               placeholder="Write a private note..."
             />
           ) : (
@@ -511,6 +565,7 @@ export function SecretFormModal({
                 mono
                 type={showValue ? "text" : "password"}
                 className="pr-9"
+                invalid={Boolean(errors.value)}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
                 placeholder={editing ? "Unchanged" : "Paste secret value"}
@@ -526,12 +581,19 @@ export function SecretFormModal({
           )}
         </Field>
 
+        {lost.length > 0 && (
+          <p role="status" className="text-[11.5px] text-warning">
+            Saving as {type} removes: {lost.join(", ")}.
+          </p>
+        )}
+
         {extra.length > 0 && (
           <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-surface-2/45 p-3 sm:grid-cols-2">
             {extra.map((label) => (
-              <Field key={label} label={label}>
+              <Field key={label} label={label} error={label === "Port" ? errors.port : undefined}>
                 <Input
                   mono={label !== "Provider"}
+                  invalid={label === "Port" && Boolean(errors.port)}
                   type={label === "Passphrase" ? "password" : label === "Port" ? "number" : "text"}
                   value={label === "Provider" ? provider : (fields[label] ?? "")}
                   onChange={(event) => {
@@ -564,7 +626,7 @@ export function SecretFormModal({
 
         <Field
           label="Expires"
-          hint="Optional. For keys that lapse -- an IGDB token (~60 days), a rotated password. We'll flag it as the date nears."
+          hint="Optional, for keys that stop working after a while. Envryn flags it as the date nears."
         >
           <div className="flex items-center gap-2">
             <Input

@@ -52,3 +52,12 @@ reason = "Unmaintained Unicode data crate, transitive through Tauri urlpattern"
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0100"
 reason = "Unmaintained Unicode data crate, transitive through Tauri urlpattern"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "curve25519-dalek 4 is affected only through its AVX-512 backend, which needs nightly Rust; releases use stable. Fixed only in 5.1, which spake2 0.4 cannot use. See deny.toml"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0717"
+reason = "tao's X11 code for Linux and the BSDs only; Envryn does not build or ship Linux"
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Unmaintained, no known vulnerability. chrono is listed in Cargo.lock as an optional dependency and is not compiled for any target"

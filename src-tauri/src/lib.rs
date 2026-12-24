@@ -20,7 +20,7 @@ pub mod settings;
 pub mod sync;
 mod window_chrome;
 
-use ipc::VaultState;
+use ipc::{ClipboardState, VaultState};
 use sync::{PairingState, SyncListenState};
 
 /// Delete the local AI model folder left by releases before 0.2.0, which
@@ -60,6 +60,7 @@ pub fn run() {
 
     builder
         .manage(VaultState::default())
+        .manage(ClipboardState::default())
         .manage(PairingState::default())
         .manage(SyncListenState::default())
         .setup(|app| {
@@ -119,6 +120,13 @@ pub fn run() {
             detect::suggest_secret_name,
             detect::search_parse_query,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start Envryn");
+        .build(tauri::generate_context!())
+        .expect("failed to start Envryn")
+        .run(|app, event| {
+            // The timer that clears a copied secret dies with the process, so
+            // quitting early has to do its job.
+            if matches!(event, tauri::RunEvent::Exit) {
+                ipc::clear_copied_secret(app);
+            }
+        });
 }

@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { clipboardCopy, settingsGet, IpcError } from "./ipc";
+import { tauriVaultRepository } from "./vault-repository";
 
 /**
  * Copy a secret value to the clipboard.
@@ -35,12 +36,18 @@ export async function copyValue(value: string): Promise<void> {
 }
 
 /**
- * Nothing to cancel any more -- the clear timer lives in the Rust process and
- * outlives this function's old JS-side timer entirely. Kept as a no-op call
- * site so `lockVault()` does not need to change shape, and so a future
- * lock-triggered clipboard wipe (clearing immediately on lock, rather than
- * waiting out the timer) has an obvious place to go.
+ * Fetch one secret and copy it, without ever showing it.
+ *
+ * Lists carry no secret material, so the value is read on demand here. It is
+ * not kept anywhere: not in component state, and not in the query cache.
  */
-export function forgetClipboardTimer(): void {
-  // Intentionally empty -- see the doc comment above.
+export async function copySecret(id: string): Promise<void> {
+  let value: string;
+  try {
+    value = await tauriVaultRepository.revealSecret(id);
+  } catch (err) {
+    toast(err instanceof IpcError ? err.message : "That secret could not be copied.");
+    return;
+  }
+  await copyValue(value);
 }

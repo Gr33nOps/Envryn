@@ -30,18 +30,15 @@ use rustls::{
 use crate::error::{Error, Result};
 use crate::sync::identity::{DeviceIdentity, Fingerprint};
 
-/// Install the process-wide default crypto provider (`ring`), exactly once.
-/// `rustls::ClientConfig::builder()`/`ServerConfig::builder()` need one
-/// installed before they can be called; every entry point in this module
-/// goes through this first.
-fn ensure_crypto_provider_installed() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // Installing twice would only be possible from a second call site;
-        // Once already prevents that, so the Err (already installed) case
-        // can never actually occur here.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
+/// The crypto provider every connection uses. Passed to each config rather than
+/// installed process-wide, so nothing else in the process can swap it.
+///
+/// rustls marks `ring` as deprecated because it has no post-quantum key
+/// exchange. Moving to one that does means a second crypto library in the
+/// build, which docs/CRYPTOGRAPHY.md requires a review for.
+#[allow(deprecated)]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// A shared, mutable set of fingerprints the transport currently trusts.
@@ -78,6 +75,20 @@ impl TrustedFingerprints {
     }
 }
 
+/// The device fingerprint a presented certificate stands for, or `None` if it
+/// is not a parseable certificate. Says nothing about trust.
+pub fn certificate_fingerprint(end_entity: &CertificateDer<'_>) -> Option<Fingerprint> {
+    let (_, parsed) = x509_parser::parse_x509_certificate(end_entity.as_ref()).ok()?;
+    Some(Fingerprint::of_raw_bytes(
+        parsed
+            .tbs_certificate
+            .subject_pki
+            .subject_public_key
+            .data
+            .as_ref(),
+    ))
+}
+
 /// Extract the raw Ed25519 public key from a presented certificate's SPKI and
 /// check it against the trusted set. The one place both the client- and
 /// server-side verifiers actually decide anything; everything else in this
@@ -86,15 +97,8 @@ fn check_fingerprint(
     end_entity: &CertificateDer<'_>,
     trusted: &TrustedFingerprints,
 ) -> std::result::Result<(), TlsError> {
-    let (_, parsed) = x509_parser::parse_x509_certificate(end_entity.as_ref())
-        .map_err(|_| TlsError::InvalidCertificate(CertificateError::BadEncoding))?;
-    let raw_key = parsed
-        .tbs_certificate
-        .subject_pki
-        .subject_public_key
-        .data
-        .as_ref();
-    let fingerprint = Fingerprint::of_raw_bytes(raw_key);
+    let fingerprint = certificate_fingerprint(end_entity)
+        .ok_or(TlsError::InvalidCertificate(CertificateError::BadEncoding))?;
 
     if trusted.contains(&fingerprint) {
         Ok(())
@@ -115,7 +119,7 @@ impl FingerprintVerifier {
     fn new(trusted: TrustedFingerprints) -> Self {
         Self {
             trusted,
-            algs: rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            algs: crypto_provider().signature_verification_algorithms,
         }
     }
 }
@@ -209,11 +213,12 @@ pub fn server_config(
     identity: &DeviceIdentity,
     trusted: TrustedFingerprints,
 ) -> Result<rustls::ServerConfig> {
-    ensure_crypto_provider_installed();
     let (cert_chain, key) = own_cert_and_key(identity)?;
     let verifier = Arc::new(FingerprintVerifier::new(trusted));
 
-    rustls::ServerConfig::builder()
+    rustls::ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Error::Internal("could not build TLS server configuration"))?
         .with_client_cert_verifier(verifier)
         .with_single_cert(cert_chain, key)
         .map_err(|_| Error::Internal("could not build TLS server configuration"))
@@ -226,11 +231,12 @@ pub fn client_config(
     identity: &DeviceIdentity,
     trusted: TrustedFingerprints,
 ) -> Result<rustls::ClientConfig> {
-    ensure_crypto_provider_installed();
     let (cert_chain, key) = own_cert_and_key(identity)?;
     let verifier = Arc::new(FingerprintVerifier::new(trusted));
 
-    rustls::ClientConfig::builder()
+    rustls::ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Error::Internal("could not build TLS client configuration"))?
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_client_auth_cert(cert_chain, key)

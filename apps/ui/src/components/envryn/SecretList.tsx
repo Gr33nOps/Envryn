@@ -25,13 +25,24 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { Secret } from "@/lib/envryn-data";
 import { expiryInfo } from "@/lib/vault-repository";
-import { copyValue } from "@/lib/vault-actions";
-import { useRevealSecret } from "@/lib/use-vault";
+import { copySecret } from "@/lib/vault-actions";
+import { useDeleteSecret } from "@/lib/use-vault";
 import { IpcError } from "@/lib/ipc";
-import { IconButton, StatusDot } from "./ui";
+import { ContextMenu } from "./ContextMenu";
+import { DeleteSecretDialog } from "./SecretPanel";
+import { StatusDot } from "./ui";
 import { useVaultUI } from "./vault-context";
 
 type Column = "project" | "environment" | "type" | "updated";
+
+const ALL_COLUMNS: Column[] = ["project", "environment", "type", "updated"];
+
+const COLUMN_LABELS: Record<Column, string> = {
+  project: "Project",
+  environment: "Environment",
+  type: "Type",
+  updated: "Updated",
+};
 
 const typeIcons: Partial<Record<Secret["type"], LucideIcon>> = {
   "API Key": KeyRound,
@@ -92,7 +103,7 @@ function ExpiryChip({ expiresMs }: Readonly<{ expiresMs: number | null | undefin
     <span
       title={`Expires ${expiry.date}`}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium",
+        "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[11px] font-medium",
         tone,
       )}
     >
@@ -123,7 +134,7 @@ function SecretListCell({ column, secret }: Readonly<{ column: Column; secret: S
   }
   if (column === "type") {
     return (
-      <span className="rounded-full border border-border bg-background/40 px-2 py-0.5 text-[10px]">
+      <span className="rounded-full border border-border bg-background/40 px-2 py-0.5 text-[11px]">
         {secret.type}
       </span>
     );
@@ -131,247 +142,230 @@ function SecretListCell({ column, secret }: Readonly<{ column: Column; secret: S
   return <>{secret[column]}</>;
 }
 
+/** `IconButton` without the styled tooltip, which is too heavy three times per row. */
+function RowAction({
+  label,
+  children,
+  ...props
+}: Readonly<React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground [&_svg]:size-3.5"
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Memoised: selecting one of a thousand rows must not redraw the others. */
+const SecretRow = React.memo(function SecretRow({
+  secret,
+  active,
+  columns,
+  gridTemplateColumns,
+  onSelect,
+  onMenu,
+}: Readonly<{
+  secret: Secret;
+  active: boolean;
+  columns: Column[];
+  gridTemplateColumns: string;
+  onSelect: (secret: Secret | null) => void;
+  onMenu: (secret: Secret, x: number, y: number) => void;
+}>) {
+  const ref = React.useRef<HTMLLIElement>(null);
+
+  // Arrow keys can select a row that is scrolled out of view.
+  React.useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
+
+  return (
+    <li ref={ref} className="secret-list-item">
+      <div
+        onContextMenu={(event) => {
+          event.preventDefault();
+          // A menu at the finger is easy to clip on a touch screen. Opening
+          // the details is the useful equivalent of a long press there.
+          const compactViewport =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(max-width: 767px)").matches;
+          if (compactViewport) onSelect(secret);
+          else onMenu(secret, event.clientX, event.clientY);
+        }}
+        className={cn(
+          "secret-row group relative grid min-h-[64px] cursor-pointer items-center gap-3 border-b border-border/55 px-3.5 text-[12.5px] transition-colors",
+          active ? "bg-primary-muted/75" : "hover:bg-surface-2/60",
+        )}
+        style={{ gridTemplateColumns }}
+      >
+        {active && <span className="absolute inset-y-0 left-0 w-0.5 bg-primary" />}
+        {/* The button's ::after covers the row, so all of it is clickable
+            while screen readers and the Tab key meet a single control. */}
+        <button
+          type="button"
+          aria-label={`Open ${secret.name} details`}
+          aria-expanded={active}
+          onClick={() => onSelect(active ? null : secret)}
+          className="flex min-w-0 items-center gap-2.5 text-left after:absolute after:inset-0 after:content-['']"
+        >
+          <span className="secret-row-icon inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
+            {React.createElement(iconForSecret(secret), { className: "size-3.5" })}
+          </span>
+          <span className="min-w-0">
+            <span
+              className={cn(
+                "secret-row-name block truncate text-[12.5px] font-medium",
+                secret.type === "Environment" || secret.name === secret.name.toUpperCase()
+                  ? "font-mono text-[11.5px]"
+                  : "",
+              )}
+            >
+              {secret.name}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-subtle-foreground">
+              <span className="truncate">
+                {secret.provider ?? secret.type}
+                {secret.tags?.length ? ` · ${secret.tags.join(" · ")}` : ""}
+              </span>
+              <ExpiryChip expiresMs={secret.expiresMs} />
+            </span>
+          </span>
+          {secret.damaged && (
+            <span title="Needs review" role="img" aria-label="Needs review">
+              <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+            </span>
+          )}
+        </button>
+        {columns.map((column) => (
+          <div
+            key={column}
+            data-column={column}
+            className={cn(
+              "secret-column pointer-events-none relative truncate text-[12px] text-muted-foreground",
+              column === "updated" && "text-right",
+              column === "environment" && secret.environment === "Production" && "text-foreground",
+            )}
+          >
+            <SecretListCell column={column} secret={secret} />
+          </div>
+        ))}
+        <div
+          className={cn(
+            "secret-row-actions relative z-10 flex items-center justify-end gap-0.5 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+            active ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <RowAction label="Copy secret" onClick={() => void copySecret(secret.id)}>
+            <Copy />
+          </RowAction>
+          <RowAction label="Reveal details" onClick={() => onSelect(secret)}>
+            <Eye />
+          </RowAction>
+          <RowAction
+            label="More actions"
+            aria-haspopup="menu"
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              onMenu(secret, box.left, box.bottom + 4);
+            }}
+          >
+            <MoreHorizontal />
+          </RowAction>
+        </div>
+      </div>
+    </li>
+  );
+});
+
 export function SecretList({
   items,
-  columns = ["project", "environment", "type", "updated"],
+  columns = ALL_COLUMNS,
 }: Readonly<{
   items: Secret[];
   columns?: Column[];
 }>) {
-  const { selected, select, openEdit } = useVaultUI();
-  const revealSecret = useRevealSecret();
+  const { selected, select, openEdit, setVisible } = useVaultUI();
+  const deleteSecret = useDeleteSecret();
+  const [menu, setMenu] = React.useState<{ secret: Secret; x: number; y: number } | null>(null);
+  const [deleting, setDeleting] = React.useState<Secret | null>(null);
 
-  // A list row carries no secret material, so copying fetches the value on
-  // demand rather than reading it from the row.
-  const copySecret = React.useCallback(
-    async (secret: Secret) => {
-      try {
-        await copyValue(await revealSecret.mutateAsync(secret.id));
-      } catch (err) {
-        toast(err instanceof IpcError ? err.message : "That secret could not be copied.");
-      }
-    },
-    [revealSecret],
+  const openMenu = React.useCallback(
+    (secret: Secret, x: number, y: number) => setMenu({ secret, x, y }),
+    [],
   );
-  const [context, setContext] = React.useState<{ secret: Secret; x: number; y: number } | null>(
-    null,
+  const closeMenu = React.useCallback(() => setMenu(null), []);
+  const gridTemplateColumns = React.useMemo(
+    () => `minmax(0,1.8fr) ${columns.map(() => "minmax(0,1fr)").join(" ")} 92px`,
+    [columns],
   );
-  const head: Record<Column, string> = {
-    project: "Project",
-    environment: "Environment",
-    type: "Type",
-    updated: "Updated",
-  };
-  const gridCols = `minmax(0,1.8fr) ${columns.map(() => "minmax(0,1fr)").join(" ")} 92px`;
 
   React.useEffect(() => {
-    const close = () => setContext(null);
-    window.addEventListener("click", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, []);
+    setVisible(items);
+    return () => setVisible([]);
+  }, [items, setVisible]);
+
+  async function remove(secret: Secret) {
+    try {
+      await deleteSecret.mutateAsync(secret.id);
+      toast("Secret deleted");
+    } catch (err) {
+      toast(err instanceof IpcError ? err.message : "That secret could not be deleted.");
+    }
+  }
 
   return (
     <div className="secret-list overflow-hidden">
       <div
-        className="secret-list-header grid items-center gap-3 border-b border-border bg-background/45 px-3.5 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-subtle-foreground"
-        style={{ gridTemplateColumns: gridCols }}
+        className="secret-list-header grid items-center gap-3 border-b border-border bg-background/45 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-subtle-foreground"
+        style={{ gridTemplateColumns }}
       >
         <div>Name</div>
         {columns.map((column) => (
           <div key={column} className={cn(column === "updated" && "text-right")}>
-            {head[column]}
+            {COLUMN_LABELS[column]}
           </div>
         ))}
         <div />
       </div>
       <ul>
-        {items.map((secret) => {
-          const active = selected?.id === secret.id;
-          const Icon = iconForSecret(secret);
-          return (
-            <li key={secret.id}>
-              <div
-                title="Select to view details"
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  // A coordinate-positioned desktop menu is easy to clip on
-                  // a touch screen. Opening the detail surface is the useful
-                  // mobile equivalent of a long press.
-                  const compactViewport =
-                    typeof window.matchMedia === "function" &&
-                    window.matchMedia("(max-width: 767px)").matches;
-                  if (compactViewport) {
-                    setContext(null);
-                    select(secret);
-                    return;
-                  }
-                  setContext({ secret, x: event.clientX, y: event.clientY });
-                }}
-                className={cn(
-                  "secret-row group relative grid min-h-[64px] cursor-pointer items-center gap-3 border-b border-border/55 px-3.5 text-[12.5px] transition-colors last:border-0",
-                  active ? "bg-primary-muted/75" : "hover:bg-surface-2/60",
-                )}
-                style={{ gridTemplateColumns: gridCols }}
-              >
-                <button
-                  type="button"
-                  aria-label={`Select ${secret.name}`}
-                  onClick={() => {
-                    setContext(null);
-                    select(active ? null : secret);
-                  }}
-                  className="absolute inset-0 z-0"
-                />
-                {active && <span className="absolute inset-y-0 left-0 w-0.5 bg-primary" />}
-                <button
-                  type="button"
-                  aria-label={`Open ${secret.name} details`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setContext(null);
-                    select(active ? null : secret);
-                  }}
-                  className="relative z-10 flex min-w-0 items-center gap-2.5 text-left"
-                >
-                  <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-                    <Icon className="size-3.5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span
-                      className={cn(
-                        "block truncate text-[12.5px] font-medium",
-                        secret.type === "Environment" || secret.name === secret.name.toUpperCase()
-                          ? "font-mono text-[11.5px]"
-                          : "",
-                      )}
-                    >
-                      {secret.name}
-                    </span>
-                    {secret.expiresMs != null ? (
-                      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-subtle-foreground">
-                        <span className="truncate">
-                          {secret.provider ?? secret.type}
-                          {secret.tags?.length ? ` · ${secret.tags.join(" · ")}` : ""}
-                        </span>
-                        <ExpiryChip expiresMs={secret.expiresMs} />
-                      </span>
-                    ) : (
-                      // No expiry: keep the original single-span markup exactly,
-                      // so a list of many non-expiring rows carries zero extra
-                      // per-row cost (the 1,000-record performance path).
-                      <span className="mt-0.5 block truncate text-[11px] text-subtle-foreground">
-                        {secret.provider ?? secret.type}
-                        {secret.tags?.length ? ` · ${secret.tags.join(" · ")}` : ""}
-                      </span>
-                    )}
-                  </span>
-                  {secret.damaged && (
-                    <span title="Needs review" aria-label="Needs review">
-                      <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-                    </span>
-                  )}
-                </button>
-                {columns.map((column) => (
-                  <div
-                    key={column}
-                    data-column={column}
-                    className={cn(
-                      "secret-column pointer-events-none relative z-10 truncate text-[12px] text-muted-foreground",
-                      column === "updated" && "text-right",
-                      column === "environment" &&
-                        secret.environment === "Production" &&
-                        "text-foreground",
-                    )}
-                  >
-                    <SecretListCell column={column} secret={secret} />
-                  </div>
-                ))}
-                <div
-                  className={cn(
-                    "secret-row-actions relative z-10 flex items-center justify-end gap-0.5 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
-                    active ? "opacity-100" : "opacity-0",
-                  )}
-                >
-                  <IconButton
-                    label="Copy secret"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void copySecret(secret);
-                    }}
-                  >
-                    <Copy />
-                  </IconButton>
-                  <IconButton
-                    label="Reveal details"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      select(secret);
-                    }}
-                  >
-                    <Eye />
-                  </IconButton>
-                  <IconButton
-                    label="More actions"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toast("More actions are ready to connect");
-                    }}
-                  >
-                    <MoreHorizontal />
-                  </IconButton>
-                </div>
-              </div>
-            </li>
-          );
-        })}
+        {items.map((secret) => (
+          <SecretRow
+            key={secret.id}
+            secret={secret}
+            active={selected?.id === secret.id}
+            columns={columns}
+            gridTemplateColumns={gridTemplateColumns}
+            onSelect={select}
+            onMenu={openMenu}
+          />
+        ))}
       </ul>
-      {context && (
-        <div
-          role="menu"
-          tabIndex={-1}
-          className="fixed z-[60] w-[150px] rounded-md border border-border bg-surface p-1 shadow-[0_12px_28px_-12px_rgba(0,0,0,0.9)]"
-          style={{ left: context.x, top: context.y }}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setContext(null);
-          }}
-        >
-          <button
-            type="button"
-            className="context-action"
-            onClick={() => {
-              select(context.secret);
-              setContext(null);
-            }}
-          >
-            Reveal details
-          </button>
-          <button
-            type="button"
-            className="context-action"
-            onClick={() => {
-              if (context) void copySecret(context.secret);
-              setContext(null);
-            }}
-          >
-            Copy value
-          </button>
-          <button
-            type="button"
-            className="context-action"
-            onClick={() => {
-              openEdit(context.secret);
-              setContext(null);
-            }}
-          >
-            Edit secret
-          </button>
-        </div>
+      {menu && (
+        <ContextMenu
+          // A fresh menu per row, so it measures and takes focus again.
+          key={`${menu.secret.id}-${menu.x}-${menu.y}`}
+          x={menu.x}
+          y={menu.y}
+          label={`Actions for ${menu.secret.name}`}
+          onClose={closeMenu}
+          items={[
+            { label: "Reveal details", onSelect: () => select(menu.secret) },
+            { label: "Copy value", onSelect: () => void copySecret(menu.secret.id) },
+            { label: "Edit secret", onSelect: () => openEdit(menu.secret) },
+            { label: "Delete secret", danger: true, onSelect: () => setDeleting(menu.secret) },
+          ]}
+        />
       )}
+      <DeleteSecretDialog
+        secret={deleting}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && void remove(deleting)}
+      />
     </div>
   );
 }

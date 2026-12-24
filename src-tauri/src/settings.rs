@@ -88,7 +88,9 @@ pub fn load(app: &tauri::AppHandle) -> AppSettings {
 fn save(app: &tauri::AppHandle, settings: &AppSettings) -> Result<(), String> {
     let path = settings_path(app)?;
     let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    // Atomic: a truncated file would silently reset every preference.
+    envryn_core::fsutil::write_atomic(&path, &bytes)
+        .map_err(|_| "could not save the settings".to_string())
 }
 
 #[tauri::command]

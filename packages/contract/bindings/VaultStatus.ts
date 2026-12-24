@@ -25,4 +25,9 @@ hello_gate_available: boolean,
  * its platform-slot unlock. See `platform::hello`'s module doc for what
  * this does and does not cryptographically guarantee.
  */
-hello_gate_enabled: boolean, };
+hello_gate_enabled: boolean, 
+/**
+ * Stored secrets that could not be read and are missing from the list.
+ * Zero while locked.
+ */
+unreadable_records: number, };

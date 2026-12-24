@@ -29,7 +29,7 @@ feature-depth = 1
 
 [advisories]
 # Every ID below was reviewed individually rather than blanket-suppressed --
-# see the reason on each. All 18 are "unmaintained" or "unsound" warnings,
+# see the reason on each. All but the first are "unmaintained" or "unsound" warnings,
 # not exploitable vulnerabilities in Envryn's own code paths, and every one
 # of them arrives through Tauri's own dependency tree, not through anything
 # this project chose directly.
@@ -48,6 +48,9 @@ feature-depth = 1
 # were removed. The ignore entries stay, so a future change that removes the
 # target filter (or a Linux build target) does not silently start failing.
 ignore = [
+    # Remove this once spake2 has a stable release on curve25519-dalek 5.1 or
+    # later (0.5.0 is still a pre-release). Keep in step with .cargo/audit.toml.
+    { id = "RUSTSEC-2026-0620", reason = "wrong results only from curve25519-dalek 4's AVX-512 backend, which exists only in nightly builds; releases and CI use stable Rust, where the unaffected AVX2 or serial backend is used. Fixed only in 5.1, which spake2 0.4 cannot use" },
     # gtk-rs GTK3 bindings, unmaintained upstream (10 advisories, one crate
     # family). Pulled in transitively by `tauri`/`wry`/`tao` for Linux
     # desktop support -- Envryn ships Windows only (docs/ARCHITECTURE.md

@@ -132,6 +132,7 @@ async function installTauriMock(page: Page) {
             platform_protection_enabled: platformProtectionEnabled,
             hello_gate_available: false,
             hello_gate_enabled: false,
+            unreadable_records: 0,
           };
         case "vault_create":
           exists = true;
@@ -177,7 +178,12 @@ async function installTauriMock(page: Page) {
           if (addresses.every((address) => address.endsWith(".99"))) {
             throw { code: "network", message: "The device could not be reached" };
           }
-          return { records_applied: 2, records_sent: 1, conflicts: conflicts.length };
+          return {
+            records_applied: 2,
+            records_sent: 1,
+            conflicts: conflicts.length,
+            records_skipped: 0,
+          };
         }
         case "pairing_host_start":
           return {
@@ -277,10 +283,10 @@ async function installTauriMock(page: Page) {
           return project;
         }
         case "project_rename": {
-          const project = projects.find((item) => item.id === args?.["id"]);
+          const oldName = String(args?.["name"] ?? "");
+          const project = projects.find((item) => item.name === oldName);
           if (!project) throw { code: "not_found", message: "Project not found" };
-          const oldName = project.name;
-          project.name = String(args?.["name"] ?? "");
+          project.name = String(args?.["newName"] ?? "");
           for (const secret of secrets) {
             if (secret.project === oldName) secret.project = project.name;
           }
@@ -375,7 +381,9 @@ async function installTauriMock(page: Page) {
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
       value: {
-        invoke,
+        // Real IPC hands over a fresh copy every time.
+        invoke: async (command: string, args?: Record<string, unknown>) =>
+          structuredClone(await invoke(command, args)),
         metadata: {
           currentWindow: { label: "main" },
           currentWebview: { label: "main" },
@@ -431,11 +439,31 @@ test.afterEach(async ({ page }) => {
   expect(runtimeErrors.get(page) ?? []).toEqual([]);
 });
 
+/** Colours read halfway through a fade or a theme change are not real ones. */
+async function motionSettled(page: Page) {
+  await page.evaluate(async () => {
+    // One transition ending can start another on a child that inherits the
+    // colour, so wait for several still frames in a row, not just one.
+    for (let still = 0; still < 5;) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const moving = document
+        .getAnimations()
+        .some(
+          (item) =>
+            item.playState === "running" &&
+            item.effect?.getComputedTiming().iterations !== Infinity,
+        );
+      still = moving ? 0 : still + 1;
+    }
+  });
+}
+
 async function navigateFromVault(page: Page, mobile: boolean, destination: "Sync" | "Settings") {
   if (mobile) {
     await page.getByRole("button", { name: "More" }).click();
   }
-  await page.getByRole("link", { name: destination, exact: true }).click();
+  // The Sync link also carries the number of conflicts waiting.
+  await page.getByRole("link", { name: new RegExp(`^${destination}`) }).click();
   await expect(page.getByRole("heading", { name: destination, exact: true })).toBeVisible();
 }
 
@@ -537,6 +565,7 @@ test("onboarding and join screens have no serious accessibility violations", asy
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up Envryn" })).toBeVisible();
 
+  await motionSettled(page);
   const onboarding = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -547,6 +576,7 @@ test("onboarding and join screens have no serious accessibility violations", asy
   await page.getByRole("button", { name: /Join an existing vault instead/ }).click();
   await expect(page.getByRole("heading", { name: "Join an existing vault" })).toBeVisible();
 
+  await motionSettled(page);
   const join = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -588,6 +618,8 @@ test("creates, reveals, edits, persists, searches, and deletes a structured desk
   await expect(panel).toContainText("release-candidate");
   await panel.getByRole("button", { name: "Reveal" }).click();
   await expect(panel).toContainText("qa_user@db.example.test:5433/envryn_qa");
+  await expect(panel).toContainText("FAKE_DATABASE_PASSWORD_001");
+  await expect(panel).toContainText("Desktop E2E structured field coverage");
 
   await panel.getByRole("button", { name: "Edit" }).click();
   const edit = page.getByRole("dialog");
@@ -609,6 +641,7 @@ test("creates, reveals, edits, persists, searches, and deletes a structured desk
   await expect(page.getByText("QA PostgreSQL", { exact: true }).first()).toBeVisible();
   await page.keyboard.press("Escape");
 
+  await motionSettled(page);
   const vaultAudit = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -630,7 +663,7 @@ test("persists desktop settings and exercises Windows unlock, auto-sync, and pas
   await createDisposableVault(page);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("Version 0.2.0")).toBeVisible();
+  await expect(page.getByText("Version 0.2.1")).toBeVisible();
 
   await page.getByLabel("Auto-lock the vault").selectOption("15");
   await page.getByLabel("Clear clipboard after copying").selectOption("60");
@@ -682,9 +715,10 @@ test("persists desktop settings and exercises Windows unlock, auto-sync, and pas
   await changeDialog.getByLabel("Current password").fill("E2E disposable vault password 42!");
   await changeDialog.getByRole("button", { name: "Change password" }).click();
   await expect(changeDialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
+  // Rows for actions that do not exist yet were removed.
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
 
+  await motionSettled(page);
   const audit = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -793,12 +827,15 @@ test("syncs an online trusted device and resolves both conflict choices", async 
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Windows desktop flow");
   await createDisposableVault(page);
-  await page.getByRole("link", { name: "Sync", exact: true }).click();
+  await page.getByRole("link", { name: /^Sync/ }).click();
   await expect(page.getByText("Online", { exact: true })).toBeVisible();
   await expect(page.getByText("2 pending review")).toBeVisible();
   await page.getByRole("button", { name: "Sync now" }).click();
   await expect(page.getByText(/Sync complete.*conflicting edits found/)).toBeVisible();
   await page.getByRole("button", { name: "Discard" }).first().click();
+  // Nothing is thrown away until that is confirmed.
+  await expect(page.getByText("2 pending review")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard edit" }).click();
   await expect(page.getByText("1 pending review")).toBeVisible();
   await page.getByRole("button", { name: "Keep as new secret" }).click();
   await expect(page.getByText(/pending review/)).toHaveCount(0);
@@ -817,9 +854,9 @@ test("explains when no trusted desktop device can be synced", async ({ page }, t
     state.trustedDevices.splice(0);
     state.discoveredPeers.splice(0);
   });
-  await page.getByRole("link", { name: "Sync", exact: true }).click();
+  await page.getByRole("link", { name: /^Sync/ }).click();
   await expect(
-    page.getByText("No trusted devices yet. Pair one from the Devices page."),
+    page.getByText("No trusted devices yet. Pair a device to start syncing."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Sync now" }).click();
   await expect(page.getByText("No trusted devices found on this network")).toBeVisible();
@@ -836,7 +873,7 @@ test("shows a desktop sync failure and succeeds after retry", async ({ page }, t
     ).__ENVRYN_E2E_STATE__;
     state.discoveredPeers[0]!.addresses = ["192.0.2.99"];
   });
-  await page.getByRole("link", { name: "Sync", exact: true }).click();
+  await page.getByRole("link", { name: /^Sync/ }).click();
   await page.getByRole("button", { name: "Sync now" }).click();
   await expect(page.getByText("Sync could not complete for one or more devices.")).toBeVisible();
   await page.evaluate(() => {
@@ -873,6 +910,7 @@ test("imports reviewed env entries without adding an Imported tag", async ({ pag
   await dialog.getByLabel("Type for IGDB_TOKEN").selectOption("OAuth");
   await dialog.getByLabel("Import PUBLIC_URL").uncheck();
 
+  await motionSettled(page);
   const audit = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -1169,7 +1207,7 @@ test("keeps 1,000 desktop records and 50 projects searchable and usable", async 
   });
   await search.fill("PERF_SECRET_0777");
   await expect(
-    page.getByRole("dialog", { name: "Search" }).getByRole("button", { name: /^PERF_SECRET_0777/ }),
+    page.getByRole("dialog", { name: "Search" }).getByRole("option", { name: /^PERF_SECRET_0777/ }),
   ).toBeVisible();
   const searchReadyMs = await page.evaluate(
     () =>
@@ -1248,10 +1286,44 @@ test("keeps desktop layouts usable across release resolution and scaling equival
 
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   await expect(page.getByRole("heading", { name: "Secrets" })).toBeVisible();
+  await motionSettled(page);
   const accessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(
     accessibility.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? "")),
   ).toEqual([]);
+});
+
+test("keeps messages on screen and closes the secret panel on another page", async ({
+  page,
+}, testInfo) => {
+  const mobile = testInfo.project.name !== "desktop-chromium";
+  await createDisposableVault(page);
+  await page
+    .getByRole("button", { name: mobile ? "Add" : "Add secret", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Add a secret" });
+  await dialog.getByPlaceholder("e.g. OPENAI_API_KEY").fill("PANEL_KEY");
+  await dialog.getByPlaceholder("Paste secret value").fill("FAKE_PANEL_VALUE");
+  await dialog.getByRole("button", { name: "Save secret" }).click();
+
+  const message = page.locator("[data-sonner-toast]").first();
+  await expect(message).toBeVisible();
+  await motionSettled(page);
+  const box = await message.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  await page.getByRole("button", { name: "Open PANEL_KEY details" }).click();
+  const remove = page.getByRole("button", { name: "Delete secret" });
+  await expect(remove).toBeVisible();
+  // Client-side navigation, as the links do; on phones the panel covers them.
+  await page.evaluate(() => {
+    history.pushState({}, "", "/vault/settings");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(remove).toHaveCount(0);
 });

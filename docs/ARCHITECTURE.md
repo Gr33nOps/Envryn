@@ -19,7 +19,7 @@ logic in a Rust core. One codebase targets Windows and Android.
 |                                                               |
 |   crypto/    KDF, AEAD, key hierarchy, zeroization            |
 |   vault/     records, projects, environments, search          |
-|   storage/   rusqlite + SQLCipher, migrations                 |
+|   storage/   rusqlite (SQLite), sealed records, migrations    |
 |   auth/      password, Windows Hello, biometric, auto-lock    |
 |   platform/  DPAPI | Keystore | FLAG_SECURE | clipboard       |
 |   sync/      identity, pairing, discovery, transport, protocol|

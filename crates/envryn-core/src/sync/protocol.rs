@@ -21,9 +21,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::model::SecretId;
-use crate::storage::{Hlc, ManifestEntry, Store, StoredRecord, VersionVector};
+use crate::storage::{
+    Hlc, ManifestEntry, Store, StoredRecord, SyncOutcome, VersionVector, RECORD_VERSION,
+};
 
 pub(crate) const MAX_MESSAGE_LEN: u32 = 64 * 1024 * 1024; // generous; a hostile peer sending more is refused, not allocated for
+
+/// Stop adding records to one message past this many encoded bytes. The peer
+/// asks again for whatever was left out on its next sync, so a vault too big
+/// for one message arrives over several instead of never.
+const RECORDS_BUDGET: usize = 24 * 1024 * 1024;
+
+/// Upper bound on the JSON size of a byte array, per byte: three digits and a
+/// comma.
+const JSON_BYTES_PER_BYTE: usize = 4;
 
 #[derive(Serialize, Deserialize)]
 struct WireManifestEntry {
@@ -141,7 +152,11 @@ struct RecordsMessage {
 
 pub(crate) fn write_json<W: Write, T: Serialize>(stream: &mut W, value: &T) -> Result<()> {
     let bytes = serde_json::to_vec(value)?;
-    let len = u32::try_from(bytes.len()).map_err(|_| Error::Internal("sync message too large"))?;
+    let len = u32::try_from(bytes.len())
+        .ok()
+        // The peer refuses anything longer; say so here instead of sending it.
+        .filter(|len| *len <= MAX_MESSAGE_LEN)
+        .ok_or(Error::Internal("sync message too large"))?;
     stream
         .write_all(&len.to_le_bytes())
         .and_then(|()| stream.write_all(&bytes))
@@ -149,18 +164,30 @@ pub(crate) fn write_json<W: Write, T: Serialize>(stream: &mut W, value: &T) -> R
 }
 
 pub(crate) fn read_json<R: Read, T: for<'de> Deserialize<'de>>(stream: &mut R) -> Result<T> {
+    read_json_limited(stream, MAX_MESSAGE_LEN)
+}
+
+pub(crate) fn read_json_limited<R: Read, T: for<'de> Deserialize<'de>>(
+    stream: &mut R,
+    max_len: u32,
+) -> Result<T> {
     let mut len_bytes = [0u8; 4];
     stream
         .read_exact(&mut len_bytes)
         .map_err(|_| Error::Internal("sync connection failed"))?;
     let len = u32::from_le_bytes(len_bytes);
-    if len > MAX_MESSAGE_LEN {
+    if len > max_len {
         return Err(Error::Internal("peer sent an oversized sync message"));
     }
-    let mut buf = vec![0u8; len as usize];
-    stream
-        .read_exact(&mut buf)
+    // Grows as data arrives rather than trusting the claimed length up front.
+    let mut buf = Vec::new();
+    let read = stream
+        .take(u64::from(len))
+        .read_to_end(&mut buf)
         .map_err(|_| Error::Internal("sync connection failed"))?;
+    if read != len as usize {
+        return Err(Error::Internal("sync connection failed"));
+    }
     serde_json::from_slice(&buf).map_err(|_| Error::Internal("malformed sync message"))
 }
 
@@ -203,25 +230,69 @@ pub struct SyncSessionResult {
     /// the device that pushes changes can say so, instead of "0 updated"
     /// just because it had nothing to receive.
     pub sent: usize,
+    /// Records the peer sent that this build cannot store, because a newer
+    /// version wrote them or they are malformed. Left alone: they stay on the
+    /// peer and are offered again next time.
+    pub skipped: usize,
+    /// There was more to exchange than fits in one session; run another.
+    pub incomplete: bool,
+}
+
+/// Which end of the connection this device is. Decides only who speaks first.
+///
+/// If both ends wrote a whole message before reading, two large vaults would
+/// fill both socket buffers and wait on each other forever. The messages and
+/// their order in each direction are the same either way, so a peer running an
+/// older version that always writes first still understands this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncRole {
+    /// Opened the connection; writes, then reads.
+    Client,
+    /// Accepted the connection; reads, then writes.
+    Server,
+}
+
+fn swap_messages<S, T>(stream: &mut S, role: SyncRole, message: &T) -> Result<T>
+where
+    S: Read + Write,
+    T: Serialize + for<'de> Deserialize<'de>,
+{
+    match role {
+        SyncRole::Client => {
+            write_json(stream, message)?;
+            read_json(stream)
+        }
+        SyncRole::Server => {
+            let theirs = read_json(stream)?;
+            write_json(stream, message)?;
+            Ok(theirs)
+        }
+    }
+}
+
+/// Whether a received row is one this build can keep. A live row with no
+/// content, or one in a newer format, would only sit in the vault unreadable.
+fn storable(record: &StoredRecord) -> bool {
+    record.record_version <= RECORD_VERSION && (record.deleted || !record.sealed.is_empty())
 }
 
 /// Run one sync exchange over an already-authenticated, already-open stream.
-/// Symmetric: both peers run this same function, each acting as both sender
-/// and receiver, so there is no separate "server routine" to keep in sync
-/// with a "client routine."
+/// Both peers run this same function, each acting as both sender and receiver;
+/// `role` only settles whose turn it is to write.
 pub fn run_sync_session<S: Read + Write>(
     stream: &mut S,
     store: &Store,
+    role: SyncRole,
 ) -> Result<SyncSessionResult> {
     // 1. Exchange manifests.
     let local_manifest = store.list_manifest()?;
-    write_json(
+    let remote_manifest_wire = swap_messages(
         stream,
+        role,
         &ManifestMessage {
             entries: local_manifest.iter().map(WireManifestEntry::from).collect(),
         },
     )?;
-    let remote_manifest_wire: ManifestMessage = read_json(stream)?;
     let remote_manifest: Vec<ManifestEntry> = remote_manifest_wire
         .entries
         .into_iter()
@@ -230,51 +301,66 @@ pub fn run_sync_session<S: Read + Write>(
 
     // 2. Figure out what each side needs, and ask for it.
     let we_need = ids_to_request(&local_manifest, &remote_manifest);
-    let they_need = ids_to_request(&remote_manifest, &local_manifest);
-
-    write_json(
+    let their_request = swap_messages(
         stream,
+        role,
         &RequestMessage {
             ids: we_need.iter().map(ToString::to_string).collect(),
         },
     )?;
-    let their_request: RequestMessage = read_json(stream)?;
 
-    // 3. Send what they asked for.
-    let mut to_send = Vec::new();
-    for id_str in &their_request.ids {
-        let Ok(id) = SecretId::parse(id_str) else {
-            continue;
-        };
-        if let Some(record) = store.get_including_deleted(id)? {
-            to_send.push(WireRecord::try_from(&record)?);
-        }
-    }
+    // 3. Swap the records themselves. What goes out is read before anything
+    // incoming is applied, so the peer sees this device's own side of any
+    // conflict rather than an already-merged one.
+    let (to_send, held_back) = collect_records(store, &their_request.ids, RECORDS_BUDGET)?;
     let sent = to_send.len();
-    write_json(stream, &RecordsMessage { records: to_send })?;
+    let incoming = swap_messages(stream, role, &RecordsMessage { records: to_send })?;
 
-    // 4. Receive what we asked for, and apply it.
-    let incoming: RecordsMessage = read_json(stream)?;
+    // 4. Apply what arrived, all in one transaction.
+    let received = incoming.records.len();
+    let records: Vec<StoredRecord> = incoming
+        .records
+        .into_iter()
+        .filter_map(|wire| StoredRecord::try_from(wire).ok())
+        .filter(storable)
+        .collect();
     let mut result = SyncSessionResult {
         sent,
+        skipped: received - records.len(),
+        incomplete: held_back || received < we_need.len(),
         ..SyncSessionResult::default()
     };
-    for wire in incoming.records {
-        let record = StoredRecord::try_from(wire)?;
-        match store.upsert_from_sync(&record)? {
-            crate::storage::SyncOutcome::New | crate::storage::SyncOutcome::FastForward => {
-                result.applied += 1;
-            }
-            crate::storage::SyncOutcome::Conflict => {
-                result.applied += 1;
-                result.conflicts += 1;
-            }
-            crate::storage::SyncOutcome::Stale => {}
-        }
+    for outcome in store.upsert_all_from_sync(&records)? {
+        result.applied += usize::from(outcome.applied());
+        result.conflicts += usize::from(outcome == SyncOutcome::Conflict);
     }
-
-    let _ = they_need; // informational; the peer decides its own requests independently
     Ok(result)
+}
+
+/// Load the requested records up to `budget` encoded bytes, and whether any
+/// were left out because of it. Always at least one, so repeated syncs make
+/// progress no matter how large a single record is.
+fn collect_records(
+    store: &Store,
+    ids: &[String],
+    budget: usize,
+) -> Result<(Vec<WireRecord>, bool)> {
+    let mut out = Vec::new();
+    let mut size = 0usize;
+    for id in ids {
+        let Ok(id) = SecretId::parse(id) else {
+            continue;
+        };
+        let Some(record) = store.get_including_deleted(id)? else {
+            continue;
+        };
+        size = size.saturating_add(record.sealed.len().saturating_mul(JSON_BYTES_PER_BYTE));
+        if size > budget && !out.is_empty() {
+            return Ok((out, true));
+        }
+        out.push(WireRecord::try_from(&record)?);
+    }
+    Ok((out, false))
 }
 
 /// Fuzzing-only entry point for every inbound JSON frame used by sync. Each
@@ -457,7 +543,7 @@ mod tests {
             let mut conn = rustls::ServerConnection::new(server_conf).unwrap();
             let mut stream = stream;
             let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-            run_sync_session(&mut tls, &store_a).unwrap()
+            run_sync_session(&mut tls, &store_a, SyncRole::Server).unwrap()
         });
 
         let stream = TcpStream::connect(addr).unwrap();
@@ -466,7 +552,7 @@ mod tests {
                 .unwrap();
         let mut stream = stream;
         let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-        let applied_by_b = run_sync_session(&mut tls, &store_b).unwrap();
+        let applied_by_b = run_sync_session(&mut tls, &store_b, SyncRole::Client).unwrap();
         let applied_by_a = server_thread.join().unwrap();
 
         assert_eq!(
@@ -618,19 +704,109 @@ mod tests {
         // A's own edit was not thrown away -- it is recoverable.
         let conflicts = vault_a.list_conflicts(shared_id).unwrap();
         assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].record.name, live.name);
+
+        let recovered = vault_a.recover_conflict(&conflicts[0].conflict_id).unwrap();
         assert_eq!(
-            conflicts[0].record.payload,
+            vault_a.reveal(recovered.id).unwrap().payload,
             SecretPayload::ApiKey {
                 value: "edited-on-a".into()
             }
         );
-
-        let recovered = vault_a.recover_conflict(&conflicts[0].conflict_id).unwrap();
         assert_ne!(
             recovered.id, shared_id,
             "recovering a conflict must not collide with the live record's id"
         );
         assert_eq!(vault_a.list_conflicts(shared_id).unwrap().len(), 0);
+    }
+
+    fn sealed_row(size: usize, device_id: u64) -> StoredRecord {
+        let hlc = Hlc {
+            wall_ms: 100,
+            counter: 0,
+            device_id,
+        };
+        StoredRecord {
+            id: SecretId::new(),
+            record_version: RECORD_VERSION,
+            sealed: vec![0xab; size],
+            fingerprint: None,
+            created_ms: 100,
+            hlc,
+            deleted: false,
+            version_vector: VersionVector::single(hlc),
+        }
+    }
+
+    /// Both sides have megabytes to send. With each writing before it reads,
+    /// neither would ever get to the reading.
+    #[test]
+    fn two_large_vaults_do_not_deadlock() {
+        let a = Store::open_in_memory().unwrap();
+        let b = Store::open_in_memory().unwrap();
+        for _ in 0..10 {
+            a.insert(&sealed_row(200 * 1024, 1)).unwrap();
+            b.insert(&sealed_row(200 * 1024, 2)).unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let limit = Some(std::time::Duration::from_secs(20));
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(limit).unwrap();
+            stream.set_write_timeout(limit).unwrap();
+            run_sync_session(&mut stream, &a, SyncRole::Server).unwrap()
+        });
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream.set_read_timeout(limit).unwrap();
+        stream.set_write_timeout(limit).unwrap();
+        let client = run_sync_session(&mut stream, &b, SyncRole::Client).unwrap();
+
+        assert_eq!((client.applied, client.sent), (10, 10));
+        assert!(!client.incomplete);
+        assert_eq!(server.join().unwrap().applied, 10);
+    }
+
+    #[test]
+    fn a_vault_too_big_for_one_message_is_split_and_never_stalls() {
+        let store = Store::open_in_memory().unwrap();
+        let ids: Vec<String> = (0..3)
+            .map(|_| {
+                let row = sealed_row(1000, 1);
+                store.insert(&row).unwrap();
+                row.id.to_string()
+            })
+            .collect();
+
+        let (batch, held_back) = collect_records(&store, &ids, 9_000).unwrap();
+        assert_eq!((batch.len(), held_back), (2, true));
+        // Even a single record over the budget is sent.
+        let (batch, held_back) = collect_records(&store, &ids, 10).unwrap();
+        assert_eq!((batch.len(), held_back), (1, true));
+        let (batch, held_back) = collect_records(&store, &ids, 1_000_000).unwrap();
+        assert_eq!((batch.len(), held_back), (3, false));
+    }
+
+    #[test]
+    fn rows_this_build_cannot_read_are_not_stored() {
+        let mut newer = sealed_row(8, 1);
+        newer.record_version = RECORD_VERSION + 1;
+        assert!(!storable(&newer));
+        assert!(!storable(&sealed_row(0, 1)));
+        let mut tombstone = sealed_row(0, 1);
+        tombstone.deleted = true;
+        assert!(storable(&tombstone));
+        assert!(storable(&sealed_row(8, 1)));
+    }
+
+    #[test]
+    fn a_message_over_the_limit_is_refused_and_a_short_one_errors() {
+        use std::io::Cursor;
+        let mut wire = 100u32.to_le_bytes().to_vec();
+        wire.extend_from_slice(b"[]");
+        assert!(read_json_limited::<_, Vec<u8>>(&mut Cursor::new(&wire), 50).is_err());
+        assert!(read_json_limited::<_, Vec<u8>>(&mut Cursor::new(&wire), 200).is_err());
     }
 
     /// Release-scale regression: a full 1,000-record vault must converge over
@@ -800,7 +976,7 @@ mod tests {
                 .unwrap();
                 let mut stream = stream;
                 let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-                run_sync_session(&mut tls, &store_b).unwrap()
+                run_sync_session(&mut tls, &store_b, SyncRole::Server).unwrap()
             });
 
             let store_a = Store::open(path_a).unwrap();
@@ -808,7 +984,7 @@ mod tests {
             let mut conn = rustls::ServerConnection::new(server_conf).unwrap();
             let mut stream = stream;
             let mut tls = rustls::Stream::new(&mut conn, &mut stream);
-            let applied_a = run_sync_session(&mut tls, &store_a).unwrap();
+            let applied_a = run_sync_session(&mut tls, &store_a, SyncRole::Client).unwrap();
 
             let applied_b = client_thread.join().unwrap();
             (applied_a, applied_b)

@@ -100,7 +100,7 @@ pub enum SecretKind {
 /// credentials are inherently multi-field. Modelling them as one blob of text
 /// pushes parsing into the UI and makes structured import impossible.
 ///
-/// Every variant zeroizes on drop.
+/// Every variant can be zeroized; [`SecretRecord::wipe`] is what does it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, TS)]
 #[serde(tag = "kind")]
 #[ts(export)]
@@ -221,7 +221,25 @@ pub struct SecretRecord {
     pub expires_ms: Option<i64>,
 }
 
+/// Overwrite every record's contents in place before the memory is released.
+pub fn wipe_records(records: &mut [SecretRecord]) {
+    for record in records {
+        record.wipe();
+    }
+}
+
 impl SecretRecord {
+    /// Overwrite this record's contents in place. Explicit rather than a
+    /// `Drop` impl, which would forbid moving fields out of a record.
+    pub fn wipe(&mut self) {
+        self.payload.zeroize();
+        self.notes.zeroize();
+        self.name.zeroize();
+        self.project.zeroize();
+        self.tags.zeroize();
+        self.provider.zeroize();
+    }
+
     pub fn summary(&self) -> SecretSummary {
         SecretSummary {
             id: self.id,
@@ -384,7 +402,36 @@ pub(crate) fn validate_new(input: &NewSecret) -> Result<()> {
         &input.tags,
         input.notes.as_deref(),
     )?;
+    validate_labels(input.provider.as_deref(), &input.payload)?;
     validate_payload(&input.payload)
+}
+
+/// The same checks as [`validate_new`], for a record about to be saved after
+/// an edit.
+pub(crate) fn validate_record(record: &SecretRecord) -> Result<()> {
+    validate_common(
+        &record.name,
+        &record.project,
+        &record.tags,
+        record.notes.as_deref(),
+    )?;
+    validate_labels(record.provider.as_deref(), &record.payload)?;
+    validate_payload(&record.payload)
+}
+
+/// Limits on short, displayed text. Kept apart from [`validate_payload`],
+/// which restoring a backup also runs: a backup holding a label some earlier
+/// version allowed must still restore.
+fn validate_labels(provider: Option<&str>, payload: &SecretPayload) -> Result<()> {
+    if provider.is_some_and(|p| p.len() > limits::MAX_NAME) {
+        return Err(Error::InvalidInput("provider name is too long"));
+    }
+    if let SecretPayload::Custom { fields } = payload {
+        if fields.iter().any(|f| f.label.len() > limits::MAX_NAME) {
+            return Err(Error::InvalidInput("a field label is too long"));
+        }
+    }
+    Ok(())
 }
 
 fn validate_common(name: &str, project: &str, tags: &[String], notes: Option<&str>) -> Result<()> {

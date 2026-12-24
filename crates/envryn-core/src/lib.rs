@@ -22,6 +22,7 @@ pub mod backup;
 pub mod classify;
 pub mod crypto;
 pub mod error;
+pub mod fsutil;
 pub mod model;
 pub mod platform;
 pub mod search;

@@ -47,13 +47,20 @@ function usePairingSession(onPaired: () => void) {
   const [error, setError] = React.useState<string | null>(null);
   const [password, setPassword] = React.useState("");
   const unlistenRef = React.useRef<(() => void) | null>(null);
+  /** Goes up with every start and stop, so a slow start can tell it is out of date. */
+  const attempt = React.useRef(0);
+  const running = React.useRef(false);
 
+  /** Stop listening, and tell the core to stop accepting a device. */
   const stop = React.useCallback(() => {
+    attempt.current += 1;
     unlistenRef.current?.();
     unlistenRef.current = null;
+    if (running.current) void ipc.pairingCancel().catch(() => undefined);
+    running.current = false;
   }, []);
 
-  React.useEffect(() => () => stop(), [stop]);
+  React.useEffect(() => stop, [stop]);
 
   const start = React.useCallback(async () => {
     setOpen(true);
@@ -63,25 +70,38 @@ function usePairingSession(onPaired: () => void) {
     setError(null);
     setPassword("");
     stop();
+    const current = attempt.current;
     try {
-      unlistenRef.current = await ipc.listenPairingEvents({
+      const unlisten = await ipc.listenPairingEvents({
         onSasReady: (event) => {
           setSas(event);
           setStage("found");
         },
         onFailed: (event) => {
+          running.current = false;
+          setPassword("");
           setError(event.message);
           setStage("error");
         },
         onComplete: () => {
+          running.current = false;
+          stop();
+          setPassword("");
           setOpen(false);
           toast("Device paired");
           onPaired();
         },
       });
-      const info = await ipc.pairingHostStart(true);
-      setHost(info);
+      if (attempt.current !== current) {
+        unlisten();
+        return;
+      }
+      unlistenRef.current = unlisten;
+      running.current = true;
+      const info = await ipc.pairingHostStart();
+      if (attempt.current === current) setHost(info);
     } catch (err) {
+      if (attempt.current !== current) return;
       setError(err instanceof ipc.IpcError ? err.message : "Could not start pairing.");
       setStage("error");
     }
@@ -89,7 +109,7 @@ function usePairingSession(onPaired: () => void) {
 
   const cancel = React.useCallback(() => {
     stop();
-    void ipc.pairingCancel();
+    setPassword("");
     setOpen(false);
   }, [stop]);
 
@@ -111,13 +131,11 @@ function PairingModalFooter({
   stage,
   password,
   onCancel,
-  onConfirm,
   onRetry,
 }: Readonly<{
   stage: PairingStage;
   password: string;
   onCancel: () => void;
-  onConfirm: () => void;
   onRetry: () => void;
 }>) {
   if (stage === "found" || stage === "confirming") {
@@ -127,8 +145,8 @@ function PairingModalFooter({
         <Button
           variant="primary"
           loading={stage === "confirming"}
-          disabled={password.length < 8}
-          onClick={onConfirm}
+          type="submit"
+          disabled={password.length === 0}
         >
           <Check />
           Trust device
@@ -147,6 +165,22 @@ function PairingModalFooter({
     );
   }
   return <Button onClick={onCancel}>Cancel</Button>;
+}
+
+function CodeBox({
+  label,
+  code,
+  children,
+}: Readonly<{ label: string; code: string | undefined; children?: React.ReactNode }>) {
+  return (
+    <div className="w-full rounded-md border border-border bg-background px-3 py-4 text-center">
+      <div className="text-[11px] uppercase tracking-[0.08em] text-subtle-foreground">{label}</div>
+      <div className="mt-1 select-text font-mono text-[24px] tracking-[0.2em]">
+        {code ?? "······"}
+      </div>
+      <div className="mt-1 break-all font-mono text-[11.5px] text-muted-foreground">{children}</div>
+    </div>
+  );
 }
 
 function TrustedDevices() {
@@ -178,9 +212,15 @@ function TrustedDevices() {
     else if (!fresh && devicesQuery.isFetched) setDetail(null);
   }, [devices, detail, devicesQuery.isFetched]);
 
-  function copyFingerprint() {
-    if (detail) navigator.clipboard?.writeText(detail.fingerprint);
-    toast("Fingerprint copied");
+  async function copyFingerprint() {
+    if (!detail) return;
+    try {
+      // Not a secret, so it stays on the clipboard like any other text.
+      await navigator.clipboard.writeText(detail.fingerprint);
+      toast("Fingerprint copied");
+    } catch {
+      toast("The fingerprint could not be copied");
+    }
   }
 
   async function saveRename() {
@@ -235,7 +275,11 @@ function TrustedDevices() {
 
         <div className={detail ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" : "grid gap-4"}>
           <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {devices.length === 0 ? (
+            {devicesQuery.isError ? (
+              <div role="alert" className="px-4 py-8 text-center text-[12px] text-destructive">
+                Your devices could not be loaded.
+              </div>
+            ) : devices.length === 0 ? (
               <div className="px-4 py-8 text-center text-[12px] text-subtle-foreground">
                 No devices paired yet. Pair one to start syncing.
               </div>
@@ -248,6 +292,7 @@ function TrustedDevices() {
                     type="button"
                     key={device.id}
                     onClick={() => openDetails(device)}
+                    aria-expanded={selected}
                     className={`device-row group flex w-full items-center gap-3 border-b border-border/60 px-4 py-3.5 text-left transition-colors last:border-0 ${selected ? "bg-surface-3 shadow-[inset_2px_0_0_var(--primary)]" : "hover:bg-surface-2/65"}`}
                   >
                     <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
@@ -263,10 +308,10 @@ function TrustedDevices() {
                       </span>
                     </span>
                     <span className="hidden text-right md:block">
-                      <span className="block font-mono text-[10.5px] text-muted-foreground">
+                      <span className="block font-mono text-[11px] text-muted-foreground">
                         {device.fingerprint.slice(0, 14)}...
                       </span>
-                      <span className="mt-1 block text-[10px] text-subtle-foreground">
+                      <span className="mt-1 block text-[11px] text-subtle-foreground">
                         {device.deviceId}
                       </span>
                     </span>
@@ -297,20 +342,22 @@ function TrustedDevices() {
               <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
                 {renaming ? (
                   <Field label="Device name">
-                    <div className="flex gap-2">
+                    <form
+                      className="flex gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveRename();
+                      }}
+                    >
                       <Input
                         value={name}
                         autoFocus
                         onChange={(event) => setName(event.target.value)}
                       />
-                      <Button
-                        variant="primary"
-                        loading={renameDevice.isPending}
-                        onClick={() => void saveRename()}
-                      >
+                      <Button type="submit" variant="primary" loading={renameDevice.isPending}>
                         Save
                       </Button>
-                    </div>
+                    </form>
                   </Field>
                 ) : (
                   <div className="flex items-center justify-between">
@@ -336,10 +383,10 @@ function TrustedDevices() {
                 </div>
                 <div>
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
                       Full fingerprint
                     </span>
-                    <Button size="sm" onClick={copyFingerprint}>
+                    <Button size="sm" onClick={() => void copyFingerprint()}>
                       <Copy />
                       Copy
                     </Button>
@@ -362,20 +409,25 @@ function TrustedDevices() {
       <Modal
         open={pairing.open}
         onOpenChange={(open) => !open && pairing.cancel()}
+        keepOpen
+        {...(pairing.stage === "found" ? { onSubmit: () => void pairing.confirm() } : {})}
         title="Pair a device"
-        description="Enter this code and address on the other device."
+        description={
+          pairing.stage === "found" || pairing.stage === "confirming"
+            ? "Check that this is your device before you trust it."
+            : "On the other device, open Envryn, choose “Join an existing vault”, and enter this."
+        }
         footer={
           <PairingModalFooter
             stage={pairing.stage}
             password={pairing.password}
             onCancel={pairing.cancel}
-            onConfirm={() => void pairing.confirm()}
             onRetry={() => void pairing.start()}
           />
         }
       >
         {pairing.stage === "error" ? (
-          <div className="py-4 text-center">
+          <div role="alert" className="py-4 text-center">
             <p className="text-[12.5px]">Pairing didn't complete.</p>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
               {pairing.error ?? "Something went wrong."}
@@ -383,51 +435,44 @@ function TrustedDevices() {
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
-            <div className="grid size-[132px] grid-cols-8 gap-px rounded border border-border bg-background p-2">
-              {Array.from({ length: 64 }).map((_, index) => (
-                <span
-                  key={index}
-                  className={
-                    [
-                      0, 1, 2, 3, 8, 10, 16, 18, 21, 27, 33, 36, 40, 45, 52, 58, 61, 63, 5, 6, 7,
-                      13, 15, 23, 30, 44, 49,
-                    ].includes(index)
-                      ? "rounded-[1px] bg-foreground"
-                      : ""
-                  }
-                />
-              ))}
-            </div>
-            <div className="text-center">
-              <div className="text-[10.5px] uppercase tracking-[0.08em] text-subtle-foreground">
-                Verification code
-              </div>
-              <div className="mt-0.5 font-mono text-[16px] tracking-[0.2em]">
-                {pairing.host?.code ?? "······"}
-              </div>
-              {pairing.host ? (
-                <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                  {pairing.host.address}:{pairing.host.port}
-                </div>
-              ) : null}
-            </div>
-            {pairing.stage === "found" || pairing.stage === "confirming" ? (
-              <div className="w-full space-y-2.5">
-                <p className="max-w-[34ch] text-center text-[12px] text-muted-foreground">
-                  {pairing.sas?.peer_device_id} wants to connect. Make sure this code matches the
-                  other device: <span className="font-mono">{pairing.sas?.sas}</span>
+            {pairing.stage === "waiting" ? (
+              <>
+                <CodeBox label="Pairing code" code={pairing.host?.code}>
+                  {pairing.host ? (
+                    <span className="select-text">
+                      {pairing.host.address}:{pairing.host.port}
+                    </span>
+                  ) : null}
+                </CodeBox>
+                <p role="status" className="text-[11.5px] text-muted-foreground">
+                  Waiting for the other device...
                 </p>
-                <Field label="Your current master password">
-                  <Input
-                    type="password"
-                    autoFocus
-                    value={pairing.password}
-                    onChange={(event) => pairing.setPassword(event.target.value)}
-                  />
-                </Field>
-              </div>
+              </>
             ) : (
-              <p className="text-[11.5px] text-muted-foreground">Waiting for the other device...</p>
+              <>
+                {/* Only one of the two codes is ever on screen. Comparing the
+                    wrong one would defeat the check. */}
+                <CodeBox label="Verification code" code={pairing.sas?.sas}>
+                  {pairing.sas?.peer_fingerprint_display}
+                </CodeBox>
+                <p
+                  role="status"
+                  className="max-w-[38ch] text-center text-[12px] text-muted-foreground"
+                >
+                  {pairing.sas?.peer_device_id} wants to join. Trust it only if it shows this same
+                  code.
+                </p>
+                <div className="w-full">
+                  <Field label="Your current master password">
+                    <Input
+                      type="password"
+                      autoFocus
+                      value={pairing.password}
+                      onChange={(event) => pairing.setPassword(event.target.value)}
+                    />
+                  </Field>
+                </div>
+              </>
             )}
           </div>
         )}

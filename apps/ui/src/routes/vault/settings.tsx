@@ -1,6 +1,7 @@
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, Download, KeyRound, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -13,14 +14,15 @@ import {
   SettingsRow,
   Switch,
 } from "@/components/envryn/ui";
+import { buttonVariants } from "@/components/envryn/button-styles";
+import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
+import { isAndroidClient } from "@/lib/platform";
+import { useSettings, useUpdateSettings, useVaultStatus } from "@/lib/use-vault";
 import {
   IpcError,
-  settingsGet,
-  settingsSet,
   vaultChangePassword,
   vaultDisablePlatformProtection,
   vaultEnablePlatformProtection,
-  vaultStatus,
   type AppSettings,
 } from "@/lib/ipc";
 
@@ -63,11 +65,10 @@ function EnablePlatformProtectionModal({
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) {
-      setPassword("");
-      setError(null);
-      setLoading(false);
-    }
+    // On close as well as on open, so no password stays in memory.
+    setPassword("");
+    setError(null);
+    setLoading(false);
   }, [open]);
 
   async function confirm() {
@@ -93,12 +94,13 @@ function EnablePlatformProtectionModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
+      onSubmit={() => void confirm()}
       title="Confirm your master password"
       description="This lets Envryn unlock without your master password, tied to this Windows user account on this PC. Your master password still works too."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="primary" loading={loading} onClick={() => void confirm()}>
+          <Button type="submit" variant="primary" loading={loading}>
             Enable
           </Button>
         </>
@@ -130,27 +132,30 @@ function ChangePasswordModal({
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState("");
   const [confirmValue, setConfirmValue] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [errors, setErrors] = React.useState<{
+    current?: string;
+    next?: string;
+    confirm?: string;
+  }>({});
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) {
-      setCurrent("");
-      setNext("");
-      setConfirmValue("");
-      setError(null);
-      setLoading(false);
-    }
+    // On close as well as on open, so no password stays in memory.
+    setCurrent("");
+    setNext("");
+    setConfirmValue("");
+    setErrors({});
+    setLoading(false);
   }, [open]);
 
   async function confirm() {
-    setError(null);
+    setErrors({});
     if (next.length < 8) {
-      setError("Your new password must be at least 8 characters.");
+      setErrors({ next: "Your new password must be at least 8 characters." });
       return;
     }
     if (next !== confirmValue) {
-      setError("Those passwords do not match.");
+      setErrors({ confirm: "Those passwords do not match." });
       return;
     }
     setLoading(true);
@@ -159,10 +164,10 @@ function ChangePasswordModal({
       onOpenChange(false);
       toast("Master password changed");
     } catch (err) {
-      setError(
+      setErrors(
         err instanceof IpcError && err.code === "auth_failed"
-          ? "Your current password did not match."
-          : "That could not be changed.",
+          ? { current: "Your current password did not match." }
+          : { confirm: err instanceof IpcError ? err.message : "That could not be changed." },
       );
     } finally {
       setLoading(false);
@@ -173,33 +178,42 @@ function ChangePasswordModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
+      keepOpen
+      onSubmit={() => void confirm()}
       title="Change master password"
-      description="This re-wraps your vault key instantly. Nothing needs to be re-encrypted."
+      description="Backups you already made keep their own passwords."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="primary" loading={loading} onClick={() => void confirm()}>
+          <Button type="submit" variant="primary" loading={loading}>
             Change password
           </Button>
         </>
       }
     >
       <div className="space-y-3">
-        <Field label="Current password">
+        <Field label="Current password" error={errors.current}>
           <Input
             type="password"
+            invalid={Boolean(errors.current)}
             autoFocus
             value={current}
             onChange={(event) => setCurrent(event.target.value)}
           />
         </Field>
-        <Field label="New password">
-          <Input type="password" value={next} onChange={(event) => setNext(event.target.value)} />
-        </Field>
-        <Field label="Confirm new password" error={error ?? undefined}>
+        <Field label="New password" hint="At least 8 characters." error={errors.next}>
           <Input
             type="password"
-            invalid={Boolean(error)}
+            invalid={Boolean(errors.next)}
+            value={next}
+            onChange={(event) => setNext(event.target.value)}
+          />
+          <PasswordStrengthMeter password={next} />
+        </Field>
+        <Field label="Confirm new password" error={errors.confirm}>
+          <Input
+            type="password"
+            invalid={Boolean(errors.confirm)}
             value={confirmValue}
             onChange={(event) => setConfirmValue(event.target.value)}
           />
@@ -212,40 +226,32 @@ function ChangePasswordModal({
 const AUTO_LOCK_OPTIONS = [1, 5, 15, 30, 60];
 const CLIPBOARD_OPTIONS = [10, 30, 60, 120];
 
+/** The offered choices, plus the current one if it is not among them. */
+function withCurrent(options: number[], current: number | undefined): number[] {
+  if (current === undefined || options.includes(current)) return options;
+  return [...options, current].sort((a, b) => a - b);
+}
+
 function Settings() {
-  const [settings, setSettings] = React.useState<AppSettings | null>(null);
-  const [platformAvailable, setPlatformAvailable] = React.useState(false);
-  const [platformEnabled, setPlatformEnabled] = React.useState(false);
+  const client = useQueryClient();
+  const { data: settings, isError } = useSettings();
+  const saveSettings = useUpdateSettings();
+  const { data: status } = useVaultStatus();
+  const platformAvailable = status?.platform_protection_available ?? false;
+  const platformEnabled = status?.platform_protection_enabled ?? false;
+  const android = isAndroidClient();
   const [enabling, setEnabling] = React.useState(false);
   const [changingPassword, setChangingPassword] = React.useState(false);
 
-  React.useEffect(() => {
-    settingsGet()
-      .then((loaded) => {
-        setSettings(loaded);
-      })
-      .catch(() => toast("Could not load settings"));
-    vaultStatus()
-      .then((status) => {
-        setPlatformAvailable(status.platform_protection_available);
-        setPlatformEnabled(status.platform_protection_enabled);
-      })
-      .catch(() => {
-        // Platform protection availability just stays unknown/off; every
-        // other row on this page still works.
-      });
-  }, []);
-
-  async function updateSettings(patch: Partial<AppSettings>) {
+  function updateSettings(patch: Partial<AppSettings>) {
     if (!settings) return;
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    try {
-      await settingsSet(next);
-    } catch {
-      toast("That setting could not be saved");
-    }
+    saveSettings.mutate(
+      { ...settings, ...patch },
+      { onError: () => toast("That setting could not be saved, so it was put back") },
+    );
   }
+
+  const refreshStatus = () => client.invalidateQueries({ queryKey: ["vault-status"] });
 
   async function togglePlatformProtection(enable: boolean) {
     if (enable) {
@@ -254,7 +260,7 @@ function Settings() {
     }
     try {
       await vaultDisablePlatformProtection();
-      setPlatformEnabled(false);
+      await refreshStatus();
       toast("This Windows account can no longer unlock the vault on its own");
     } catch {
       toast("That could not be disabled");
@@ -276,6 +282,12 @@ function Settings() {
           </div>
         </header>
 
+        {isError && (
+          <p role="alert" className="mb-4 text-[12px] text-destructive">
+            Your settings could not be loaded, so they cannot be changed right now.
+          </p>
+        )}
+
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px]">
           <div className="space-y-5">
             <Group
@@ -284,17 +296,22 @@ function Settings() {
             >
               <SettingsRow
                 label="Auto-lock the vault"
-                description="Lock after this long with no keyboard or mouse activity anywhere on this PC."
+                description={
+                  android
+                    ? "Lock after this long without touching Envryn. Leaving the app always locks it."
+                    : "Lock after this long with no keyboard or mouse activity anywhere on this PC."
+                }
                 control={
                   <Select
                     aria-label="Auto-lock the vault"
+                    disabled={!settings}
                     value={String(settings?.auto_lock_minutes ?? 5)}
                     onChange={(event) =>
-                      void updateSettings({ auto_lock_minutes: Number(event.target.value) })
+                      updateSettings({ auto_lock_minutes: Number(event.target.value) })
                     }
                     className="w-[130px]"
                   >
-                    {AUTO_LOCK_OPTIONS.map((minutes) => (
+                    {withCurrent(AUTO_LOCK_OPTIONS, settings?.auto_lock_minutes).map((minutes) => (
                       <option key={minutes} value={minutes}>
                         {minutes} minute{minutes === 1 ? "" : "s"}
                       </option>
@@ -308,17 +325,20 @@ function Settings() {
                 control={
                   <Select
                     aria-label="Clear clipboard after copying"
+                    disabled={!settings}
                     value={String(settings?.clipboard_clear_seconds ?? 30)}
                     onChange={(event) =>
-                      void updateSettings({ clipboard_clear_seconds: Number(event.target.value) })
+                      updateSettings({ clipboard_clear_seconds: Number(event.target.value) })
                     }
                     className="w-[130px]"
                   >
-                    {CLIPBOARD_OPTIONS.map((seconds) => (
-                      <option key={seconds} value={seconds}>
-                        {seconds} seconds
-                      </option>
-                    ))}
+                    {withCurrent(CLIPBOARD_OPTIONS, settings?.clipboard_clear_seconds).map(
+                      (seconds) => (
+                        <option key={seconds} value={seconds}>
+                          {seconds} seconds
+                        </option>
+                      ),
+                    )}
                   </Select>
                 }
               />
@@ -340,11 +360,21 @@ function Settings() {
                   }
                 />
               )}
+              <SettingsRow
+                label="Master password"
+                description="Change the password that opens this vault."
+                control={
+                  <Button size="sm" onClick={() => setChangingPassword(true)}>
+                    <KeyRound />
+                    Change
+                  </Button>
+                }
+              />
             </Group>
 
             <Group
               label="Devices and sync"
-              description="Pair a device and sync directly over your local network -- no account, no cloud."
+              description="Devices you pair sync directly over your local network, with no account and no cloud."
             >
               <SettingsRow
                 label="Sync automatically"
@@ -353,7 +383,7 @@ function Settings() {
                   <Switch
                     label="Sync automatically"
                     checked={settings?.auto_sync ?? true}
-                    onCheckedChange={(checked) => void updateSettings({ auto_sync: checked })}
+                    onCheckedChange={(checked) => updateSettings({ auto_sync: checked })}
                   />
                 }
               />
@@ -361,10 +391,8 @@ function Settings() {
                 label="Trusted devices"
                 description="Pair a new device, or rename and revoke existing ones."
                 control={
-                  <Link to="/vault/devices">
-                    <Button size="sm">
-                      Manage devices <ArrowRight />
-                    </Button>
+                  <Link to="/vault/devices" className={buttonVariants({ size: "sm" })}>
+                    Manage devices <ArrowRight />
                   </Link>
                 }
               />
@@ -372,10 +400,8 @@ function Settings() {
                 label="Sync details"
                 description="See connected devices, activity, and conflicts."
                 control={
-                  <Link to="/vault/sync">
-                    <Button size="sm">
-                      View sync details <ArrowRight />
-                    </Button>
+                  <Link to="/vault/sync" className={buttonVariants({ size: "sm" })}>
+                    View sync details <ArrowRight />
                   </Link>
                 }
               />
@@ -383,26 +409,36 @@ function Settings() {
 
             <Group
               label="Backup"
-              description="Create a protected copy before moving to another PC or changing vault settings."
+              description="Keep a protected copy in case this device is lost or breaks."
             >
               <SettingsRow
                 label="Encrypted backup"
                 description="Create or restore an encrypted backup file."
                 control={
-                  <Link to="/vault/backup">
-                    <Button size="sm">
-                      View backup details <ArrowRight />
-                    </Button>
+                  <Link to="/vault/backup" className={buttonVariants({ size: "sm" })}>
+                    View backup details <ArrowRight />
                   </Link>
                 }
               />
             </Group>
 
-            <Group label="Keyboard shortcuts" description="Shortcuts for the most common actions.">
-              <SettingsRow label="Search the vault" control={<span className="kbd">Ctrl K</span>} />
-              <SettingsRow label="Add a secret" control={<span className="kbd">Ctrl N</span>} />
-              <SettingsRow label="Lock the vault" control={<span className="kbd">Ctrl L</span>} />
-            </Group>
+            {!android && (
+              <Group
+                label="Keyboard shortcuts"
+                description="Shortcuts for the most common actions."
+              >
+                <SettingsRow
+                  label="Search the vault"
+                  control={<span className="kbd">Ctrl K</span>}
+                />
+                <SettingsRow label="Add a secret" control={<span className="kbd">Ctrl N</span>} />
+                <SettingsRow
+                  label="Copy the open secret"
+                  control={<span className="kbd">Ctrl C</span>}
+                />
+                <SettingsRow label="Lock the vault" control={<span className="kbd">Ctrl L</span>} />
+              </Group>
+            )}
 
             <Group label="About">
               <SettingsRow
@@ -413,78 +449,17 @@ function Settings() {
                   </span>
                 }
               />
-              <SettingsRow
-                label="Security documentation"
-                control={
-                  <Button size="sm" onClick={() => toast("Security documentation is coming soon")}>
-                    View
-                  </Button>
-                }
-              />
             </Group>
-
-            <section className="space-y-1.5">
-              <div>
-                <SectionLabel>Danger zone</SectionLabel>
-                <p className="mt-1 text-[11px] text-subtle-foreground">
-                  These actions can change or permanently remove your vault.
-                </p>
-              </div>
-              <Panel className="border-destructive/35">
-                <SettingsRow
-                  label="Change vault password"
-                  description="Update the password used to unlock this vault."
-                  control={
-                    <Button size="sm" onClick={() => setChangingPassword(true)}>
-                      <KeyRound />
-                      Change
-                    </Button>
-                  }
-                />
-                <SettingsRow
-                  label="Export vault"
-                  description="Save an encrypted copy of your vault data to a file."
-                  control={
-                    <Link to="/vault/backup">
-                      <Button size="sm">
-                        <Download />
-                        Export
-                      </Button>
-                    </Link>
-                  }
-                />
-                <SettingsRow
-                  label="Reset vault"
-                  description="Remove the current vault and start again. Not yet available -- use Delete vault, then create a new one, once this ships."
-                  control={
-                    <Button size="sm" variant="danger" disabled title="Coming soon">
-                      <RotateCcw />
-                      Reset
-                    </Button>
-                  }
-                />
-                <SettingsRow
-                  label="Delete vault"
-                  description="Permanently delete this vault and all of its secrets. Not yet available."
-                  control={
-                    <Button size="sm" variant="danger" disabled title="Coming soon">
-                      <Trash2 />
-                      Delete
-                    </Button>
-                  }
-                />
-              </Panel>
-            </section>
           </div>
           <aside className="hidden lg:block">
             <div className="sticky top-5 rounded-lg border border-border bg-surface p-4">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
                 <div>
                   <p className="text-[12px] font-medium">A note about sync</p>
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                    Devices sync directly over your local network after you pair them -- there is no
-                    account and no cloud in between.
+                    Every device you pair holds a full copy of your secrets, protected by its own
+                    master password. Remove the ones you no longer use.
                   </p>
                   <Link
                     to="/vault/devices"
@@ -502,7 +477,7 @@ function Settings() {
       <EnablePlatformProtectionModal
         open={enabling}
         onOpenChange={setEnabling}
-        onEnabled={() => setPlatformEnabled(true)}
+        onEnabled={() => void refreshStatus()}
       />
       <ChangePasswordModal open={changingPassword} onOpenChange={setChangingPassword} />
     </div>

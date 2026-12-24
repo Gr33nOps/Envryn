@@ -33,7 +33,7 @@ use envryn_core::model::{
 use envryn_core::vault::Vault;
 use envryn_core::{crypto::kdf, Error};
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 use zeroize::Zeroizing;
@@ -98,6 +98,23 @@ pub(crate) fn invalid(message: &str) -> IpcError {
 pub struct VaultState(pub Mutex<Option<Vault>>);
 
 impl VaultState {
+    pub(crate) fn is_unlocked(&self) -> bool {
+        self.0
+            .lock()
+            .map(|g| g.as_ref().is_some_and(Vault::is_unlocked))
+            .unwrap_or(false)
+    }
+
+    /// Lock and drop the vault, releasing its database file.
+    pub(crate) fn close(&self) {
+        if let Ok(mut guard) = self.0.lock() {
+            if let Some(vault) = guard.as_mut() {
+                vault.lock();
+            }
+            *guard = None;
+        }
+    }
+
     pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Vault) -> Result<T, Error>) -> IpcResult<T> {
         let mut guard = self
             .0
@@ -114,6 +131,17 @@ impl VaultState {
             .map_err(|_| internal("vault state unavailable"))?;
         *guard = Some(vault);
         Ok(())
+    }
+}
+
+/// Give a freshly opened vault this installation's id for ordering its writes.
+///
+/// Never a reason to refuse the unlock: the identity file is separate from the
+/// vault, and losing it costs sync, not the user's secrets.
+pub(crate) fn assign_device_id(app: &tauri::AppHandle, vault: &mut Vault) -> Result<(), Error> {
+    match crate::sync::local_device_id(app) {
+        Ok(id) => vault.set_local_device_id(id),
+        Err(_) => vault.use_fallback_device_id(),
     }
 }
 
@@ -153,26 +181,28 @@ pub struct VaultStatus {
     /// its platform-slot unlock. See `platform::hello`'s module doc for what
     /// this does and does not cryptographically guarantee.
     pub hello_gate_enabled: bool,
+    /// Stored secrets that could not be read and are missing from the list.
+    /// Zero while locked.
+    pub unreadable_records: usize,
 }
 
-#[tauri::command]
+// Commands that can take a while (key derivation, a Windows Hello prompt, or
+// waiting for the vault while one of those runs) are `command(async)`. A plain
+// command runs on the main thread and freezes the window until it returns.
+#[tauri::command(async)]
 pub fn vault_status(app: tauri::AppHandle, state: State<'_, VaultState>) -> IpcResult<VaultStatus> {
     let path = vault_path(&app)?;
-    let exists = path.exists();
-    let unlocked = state
-        .0
-        .lock()
-        .map(|g| g.as_ref().is_some_and(Vault::is_unlocked))
-        .unwrap_or(false);
+    let exists = Vault::exists_at(&path);
+    let unlocked = state.is_unlocked();
+    let unreadable_records = state.with(|v| v.unreadable_records()).unwrap_or(0);
 
-    let platform_protection_enabled = exists
-        && Vault::open(&path)
-            .and_then(|v| v.platform_protection_enabled())
-            .unwrap_or(false);
-    let hello_gate_enabled = exists
-        && Vault::open(&path)
-            .and_then(|v| v.hello_gate_enabled())
-            .unwrap_or(false);
+    let on_disk = exists.then(|| Vault::open(&path).ok()).flatten();
+    let platform_protection_enabled = on_disk
+        .as_ref()
+        .is_some_and(|v| v.platform_protection_enabled().unwrap_or(false));
+    let hello_gate_enabled = on_disk
+        .as_ref()
+        .is_some_and(|v| v.hello_gate_enabled().unwrap_or(false));
 
     Ok(VaultStatus {
         exists,
@@ -181,10 +211,11 @@ pub fn vault_status(app: tauri::AppHandle, state: State<'_, VaultState>) -> IpcR
         platform_protection_enabled,
         hello_gate_available: envryn_core::platform::hello_supported(),
         hello_gate_enabled,
+        unreadable_records,
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_create(
     app: tauri::AppHandle,
     state: State<'_, VaultState>,
@@ -205,11 +236,11 @@ pub fn vault_create(
     // budget phone without either becoming unusable.
     let params = kdf::calibrate(700);
     let mut vault = Vault::create(&path, &password, params)?;
-    vault.set_local_device_id(crate::sync::local_device_id(&app)?)?;
+    assign_device_id(&app, &mut vault)?;
     state.install(vault)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_unlock(
     app: tauri::AppHandle,
     state: State<'_, VaultState>,
@@ -220,7 +251,7 @@ pub fn vault_unlock(
 
     let mut vault = Vault::open(&path)?;
     vault.unlock(&password)?;
-    vault.set_local_device_id(crate::sync::local_device_id(&app)?)?;
+    assign_device_id(&app, &mut vault)?;
     state.install(vault)
 }
 
@@ -231,7 +262,7 @@ pub fn vault_unlock(
 /// runs first and must succeed (a real OS biometric/PIN prompt) before the
 /// DPAPI unwrap is even attempted -- see `platform::hello`'s module doc for
 /// what that gate does and does not guarantee.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_unlock_with_platform(
     app: tauri::AppHandle,
     state: State<'_, VaultState>,
@@ -242,27 +273,22 @@ pub fn vault_unlock_with_platform(
         envryn_core::platform::hello_verify()?;
     }
     vault.unlock_with_platform()?;
-    vault.set_local_device_id(crate::sync::local_device_id(&app)?)?;
+    assign_device_id(&app, &mut vault)?;
     state.install(vault)
 }
 
 /// Lock the vault. Infallible from the UI's point of view: a lock request must
 /// never leave the vault open because bookkeeping failed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_lock(state: State<'_, VaultState>) {
-    if let Ok(mut guard) = state.0.lock() {
-        if let Some(vault) = guard.as_mut() {
-            vault.lock();
-        }
-        *guard = None;
-    }
+    state.close();
 }
 
 /// Enable the platform slot: unlock without the master password, tied to the
 /// current Windows user account. Requires the current master password again
 /// -- enabling an alternate route into the vault deserves the same friction
 /// as changing the primary one.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_enable_platform_protection(
     state: State<'_, VaultState>,
     password: String,
@@ -273,9 +299,12 @@ pub fn vault_enable_platform_protection(
 
 /// Disable the platform slot. Never touches the password slot, so this can
 /// never be the operation that locks someone out (INV-007).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_disable_platform_protection(state: State<'_, VaultState>) -> IpcResult<()> {
-    state.with(Vault::disable_platform_protection)
+    state.with(Vault::disable_platform_protection)?;
+    // The gate went with the slot, so its Windows credential is unused now.
+    let _ = envryn_core::platform::hello_forget();
+    Ok(())
 }
 
 /// Turn on the Windows Hello gate in front of the platform slot. Requires
@@ -283,21 +312,29 @@ pub fn vault_disable_platform_protection(state: State<'_, VaultState>) -> IpcRes
 /// Hello enrollment/consent UI (`platform::hello_enroll`). See
 /// `platform::hello`'s module doc for exactly what this does and does not
 /// guarantee -- it is a UX/authentication gate, not a stronger key wrap.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_enable_hello_gate(state: State<'_, VaultState>) -> IpcResult<()> {
+    state.with(|v| v.check_hello_gate_allowed())?;
+    // Without holding the vault: the prompt can sit open for minutes, and
+    // auto-lock must still work meanwhile.
+    envryn_core::platform::hello_enroll()?;
     state.with(Vault::enable_hello_gate)
 }
 
 /// Turn off the Windows Hello gate. The platform slot itself is untouched.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_disable_hello_gate(state: State<'_, VaultState>) -> IpcResult<()> {
-    state.with(Vault::disable_hello_gate)
+    state.with(Vault::disable_hello_gate)?;
+    // Best-effort: the setting is what gates unlock. The credential may already
+    // be gone, removed through Windows' own settings.
+    let _ = envryn_core::platform::hello_forget();
+    Ok(())
 }
 
 /// Change the master password. Requires the current one; see
 /// `Vault::change_password` for why this rewraps the VMK rather than
 /// re-encrypting every record.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_change_password(
     state: State<'_, VaultState>,
     current_password: String,
@@ -318,38 +355,41 @@ pub fn vault_change_password(
 ///
 /// The return type has no field capable of holding secret material, so this
 /// command cannot leak a value regardless of how the UI uses the result.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_list(state: State<'_, VaultState>) -> IpcResult<Vec<SecretSummary>> {
     state.with(|v| v.list())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_search(state: State<'_, VaultState>, query: String) -> IpcResult<Vec<SecretSummary>> {
     state.with(|v| v.search(&query))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_list(state: State<'_, VaultState>) -> IpcResult<Vec<VaultProject>> {
     state.with(|vault| vault.list_projects())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_create(state: State<'_, VaultState>, name: String) -> IpcResult<VaultProject> {
     state.with(|vault| vault.create_project(&name))
 }
 
-#[tauri::command]
+/// Rename a project and move every secret filed under it. Identified by its
+/// current name, like `project_delete`, because a project that only exists as a
+/// label on older secrets has no id.
+#[tauri::command(async)]
 pub fn project_rename(
     state: State<'_, VaultState>,
-    id: String,
     name: String,
+    new_name: String,
 ) -> IpcResult<VaultProject> {
-    state.with(|vault| vault.rename_project(&id, &name))
+    state.with(|vault| vault.rename_project_by_name(&name, &new_name))
 }
 
 /// Delete a project and every secret filed under it, returning how many
 /// secrets were removed. The deletions sync to paired devices as tombstones.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_delete(state: State<'_, VaultState>, name: String) -> IpcResult<usize> {
     state.with(|vault| vault.delete_project(&name))
 }
@@ -358,18 +398,18 @@ pub fn project_delete(state: State<'_, VaultState>, name: String) -> IpcResult<u
 ///
 /// Deliberately separate from `secret_list` and deliberately single-record:
 /// there is no bulk reveal, so no single call can drain the vault.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_reveal(state: State<'_, VaultState>, id: String) -> IpcResult<SecretRecord> {
     let id = SecretId::parse(&id)?;
     state.with(|v| v.reveal(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_create(state: State<'_, VaultState>, input: NewSecret) -> IpcResult<SecretSummary> {
     state.with(|v| v.create_secret(input))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_update(
     state: State<'_, VaultState>,
     id: String,
@@ -379,13 +419,13 @@ pub fn secret_update(
     state.with(|v| v.update_secret(id, update))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_delete(state: State<'_, VaultState>, id: String) -> IpcResult<()> {
     let id = SecretId::parse(&id)?;
     state.with(|v| v.delete_secret(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_duplicates(state: State<'_, VaultState>, id: String) -> IpcResult<Vec<String>> {
     let id = SecretId::parse(&id)?;
     state.with(|v| {
@@ -400,7 +440,7 @@ pub fn secret_duplicates(state: State<'_, VaultState>, id: String) -> IpcResult<
 /// of a genuine concurrent edit, kept rather than silently discarded. The
 /// live value returned by `secret_reveal`/`secret_list` already reflects
 /// whichever side won the original tiebreak.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_conflicts(
     state: State<'_, VaultState>,
     id: String,
@@ -410,14 +450,14 @@ pub fn secret_conflicts(
 }
 
 /// Total preserved conflicts across the vault, for a summary badge.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conflict_count(state: State<'_, VaultState>) -> IpcResult<i64> {
     state.with(|v| v.count_conflicts())
 }
 
 /// Every preserved conflict across the vault, for a review screen -- unlike
 /// `secret_conflicts`, not scoped to a caller-supplied id.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conflict_list_all(
     state: State<'_, VaultState>,
 ) -> IpcResult<Vec<envryn_core::vault::ConflictSummary>> {
@@ -425,7 +465,7 @@ pub fn conflict_list_all(
 }
 
 /// Keep a preserved conflict as a brand-new record.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conflict_recover(
     state: State<'_, VaultState>,
     conflict_id: String,
@@ -435,9 +475,35 @@ pub fn conflict_recover(
 
 /// Discard a preserved conflict -- the user reviewed it and does not want to
 /// keep the losing side.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conflict_discard(state: State<'_, VaultState>, conflict_id: String) -> IpcResult<()> {
     state.with(|v| v.discard_conflict(&conflict_id))
+}
+
+/// The secret Envryn last put on the clipboard, until it is cleared, with a
+/// number that goes up on every copy.
+#[derive(Default)]
+pub struct ClipboardState(Mutex<(u64, Option<Zeroizing<String>>)>);
+
+/// Clear the clipboard if it still holds the secret Envryn last copied.
+pub(crate) fn clear_copied_secret(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<ClipboardState>() else {
+        return;
+    };
+    let copied = state.0.lock().ok().and_then(|mut guard| guard.1.take());
+    let Some(value) = copied else { return };
+
+    #[cfg(not(target_os = "android"))]
+    let _ = envryn_core::platform::clear_clipboard_if_matches(&value);
+
+    #[cfg(target_os = "android")]
+    if app
+        .sensitive_clipboard()
+        .read_text()
+        .is_ok_and(|current| current == *value)
+    {
+        let _ = app.sensitive_clipboard().clear();
+    }
 }
 
 /// Copy a value to the clipboard, tagged to skip clipboard history and cloud
@@ -446,14 +512,19 @@ pub fn conflict_discard(state: State<'_, VaultState>, conflict_id: String) -> Ip
 /// The value crosses the IPC boundary once, here, and is never returned to
 /// the UI again -- the caller already has it (this is always called
 /// immediately after a `secret_reveal`), so there is nothing to hand back.
-#[tauri::command]
-pub fn clipboard_copy(app: tauri::AppHandle, value: String) -> IpcResult<()> {
+#[tauri::command(async)]
+pub fn clipboard_copy(
+    app: tauri::AppHandle,
+    clipboard: State<'_, ClipboardState>,
+    value: String,
+) -> IpcResult<()> {
+    let value = Zeroizing::new(value);
     #[cfg(windows)]
     envryn_core::platform::set_clipboard_text_excluded(&value)?;
 
     #[cfg(target_os = "android")]
     app.sensitive_clipboard()
-        .write_sensitive_text(value.clone())
+        .write_sensitive_text(value.to_string())
         .map_err(|_| internal("Clipboard is unavailable."))?;
 
     #[cfg(not(any(windows, target_os = "android")))]
@@ -461,6 +532,16 @@ pub fn clipboard_copy(app: tauri::AppHandle, value: String) -> IpcResult<()> {
 
     let clear_after =
         std::time::Duration::from_secs(u64::from(settings::load(&app).clipboard_clear_seconds));
+
+    let copy = {
+        let mut guard = clipboard
+            .0
+            .lock()
+            .map_err(|_| internal("clipboard state unavailable"))?;
+        guard.0 += 1;
+        guard.1 = Some(value);
+        guard.0
+    };
 
     // Fire-and-forget: the command returns immediately, and a failure to
     // clear later has no meaningful way to report back to a call that has
@@ -470,20 +551,15 @@ pub fn clipboard_copy(app: tauri::AppHandle, value: String) -> IpcResult<()> {
     // test against the real OS clipboard -- this command's own `AppHandle`
     // parameter keeps it out of `tauri::test::MockRuntime`'s reach, so the
     // logic that actually matters is tested one layer down instead.
-    #[cfg(target_os = "android")]
-    let clear_app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(clear_after).await;
-        #[cfg(windows)]
-        let _ = envryn_core::platform::clear_clipboard_if_matches(&value);
-
-        #[cfg(target_os = "android")]
-        if clear_app
-            .sensitive_clipboard()
-            .read_text()
-            .is_ok_and(|current| current == value)
-        {
-            let _ = clear_app.sensitive_clipboard().clear();
+        // Copying again, even the same value, starts a full new delay; only
+        // the newest copy's timer may clear.
+        let is_latest = app
+            .try_state::<ClipboardState>()
+            .is_some_and(|state| state.0.lock().is_ok_and(|guard| guard.0 == copy));
+        if is_latest {
+            clear_copied_secret(&app);
         }
     });
 
@@ -527,10 +603,14 @@ pub async fn backup_create(
             "Your backup password must be at least 8 characters.",
         ));
     }
-    let file = {
-        let records = state.with(|v| v.export_all())?;
-        envryn_core::backup::create(&records, &password)?
-    };
+    let mut records = state.with(|v| v.export_all())?;
+    let file = tauri::async_runtime::spawn_blocking(move || {
+        let file = envryn_core::backup::create(&records, &password);
+        envryn_core::model::wipe_records(&mut records);
+        file
+    })
+    .await
+    .map_err(|_| internal("backup task failed"))??;
     let file_name = format!(
         "envryn-backup-{}.{BACKUP_EXTENSION}",
         time::OffsetDateTime::now_utc().date()
@@ -564,12 +644,14 @@ pub async fn backup_create(
 /// Restore a backup chosen with the platform's Open dialog, replacing the
 /// current vault. Returns `None` if the dialog was cancelled.
 ///
-/// The backup is read and decrypted *before* anything is touched, so a wrong
-/// backup password changes nothing. Only then is the current vault closed --
-/// its SQLite connection must be released first, or Windows refuses to move
-/// the open file aside -- and its files (with WAL/SHM sidecars) renamed with a
-/// timestamp rather than deleted, so a mistaken restore is still recoverable.
-/// If creating the restored vault fails, the original files are moved back.
+/// The backup is read and decrypted, and the restored vault built in full
+/// under a temporary name, *before* anything is touched: a wrong backup
+/// password, a bad record or a full disk leaves the current vault open and
+/// unchanged. Only then is the current vault closed -- its SQLite connection
+/// must be released first, or Windows refuses to move the open file aside --
+/// and its files (with WAL/SHM sidecars) renamed with a timestamp rather than
+/// deleted, so a mistaken restore is still recoverable. If that swap fails,
+/// the original files are moved back and the UI is told the vault is locked.
 /// Restoring always sets a *new* master password -- see `envryn_core::backup`
 /// for why a backup never carries the original one.
 #[tauri::command]
@@ -612,66 +694,168 @@ pub async fn backup_restore(
     .await
     .map_err(|_| internal("restore task failed"))??;
 
-    // Close the current vault so its database file is not held open.
-    if let Ok(mut guard) = state.0.lock() {
-        if let Some(vault) = guard.as_mut() {
-            vault.lock();
-        }
-        *guard = None;
-    }
-
     let vault_path = vault_path(&app)?;
     let restored = records.len();
-    let vault = tauri::async_runtime::spawn_blocking(move || {
-        swap_in_restored_vault(&vault_path, &new_master_password, &records)
+    let build_path = vault_path.clone();
+    let (staged, new_master_password) = tauri::async_runtime::spawn_blocking(move || {
+        build_restored_vault(&build_path, &new_master_password, records)
+            .map(|staged| (staged, new_master_password))
     })
     .await
     .map_err(|_| internal("restore task failed"))??;
 
-    state.install(vault)?;
+    // Close the current vault so its database file is not held open.
+    state.close();
+    let swap_app = app.clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        swap_in_restored_vault(&vault_path, &staged)?;
+        let mut vault = Vault::open(&vault_path)?;
+        vault.unlock(&new_master_password)?;
+        assign_device_id(&swap_app, &mut vault)?;
+        Ok::<Vault, IpcError>(vault)
+    })
+    .await
+    .map_err(|_| internal("restore task failed"))
+    .and_then(|result| result)
+    .and_then(|vault| state.install(vault));
+    if let Err(error) = opened {
+        // The vault is closed now, whichever file is in place. Say so, or the
+        // UI goes on showing an open vault in which nothing works.
+        let _ = app.emit("vault-locked", ());
+        return Err(error);
+    }
     Ok(Some(RestoreSummary { restored }))
 }
 
-/// Move the closed vault's files aside (timestamped, never deleted) and
-/// create the restored vault in their place, moving the originals back if
-/// that fails. Blocking file I/O plus key derivation, so callers run it on a
-/// blocking thread.
-fn swap_in_restored_vault(
+/// The files SQLite keeps for one database.
+const DB_SUFFIXES: [&str; 3] = ["", "-wal", "-shm"];
+
+fn with_suffix(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// Remove a vault Envryn itself just created and could not finish setting up.
+pub(crate) fn remove_vault_files(path: &std::path::Path) {
+    for suffix in DB_SUFFIXES {
+        let _ = std::fs::remove_file(with_suffix(path, suffix));
+    }
+}
+
+/// Create the restored vault next to the current one, complete and closed.
+/// Returns where it is.
+fn build_restored_vault(
     vault_path: &std::path::Path,
     new_master_password: &Zeroizing<String>,
-    records: &[envryn_core::model::SecretRecord],
-) -> IpcResult<Vault> {
+    records: Vec<envryn_core::model::SecretRecord>,
+) -> IpcResult<std::path::PathBuf> {
+    let staged = with_suffix(vault_path, ".restoring");
+    // Left over from an interrupted restore; never a vault anyone has used.
+    remove_vault_files(&staged);
+
+    let built =
+        Vault::create(&staged, new_master_password, kdf::calibrate(700)).and_then(|mut vault| {
+            vault.import_records(records)?;
+            vault.lock();
+            Ok(())
+        });
+    if let Err(error) = built {
+        remove_vault_files(&staged);
+        return Err(error.into());
+    }
+    Ok(staged)
+}
+
+/// Move the closed vault's files aside (timestamped, never deleted) and the
+/// restored vault into their place, moving the originals back if any step
+/// fails.
+fn swap_in_restored_vault(vault_path: &std::path::Path, staged: &std::path::Path) -> IpcResult<()> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut moved = Vec::new();
-    for suffix in ["", "-wal", "-shm"] {
-        let src = vault_path.with_file_name(format!("envryn.db{suffix}"));
-        if src.exists() {
-            let dst = vault_path.with_file_name(format!("envryn.db{suffix}.pre-restore-{stamp}"));
-            std::fs::rename(&src, &dst).map_err(|_| {
-                internal("Could not move the current vault aside. Close other Envryn windows and try again.")
-            })?;
-            moved.push((src, dst));
+    let swapped = (|| {
+        for suffix in DB_SUFFIXES {
+            let src = with_suffix(vault_path, suffix);
+            if src.exists() {
+                let dst = with_suffix(vault_path, &format!("{suffix}.pre-restore-{stamp}"));
+                std::fs::rename(&src, &dst)?;
+                moved.push((src, dst));
+            }
         }
-    }
-
-    let created = (|| {
-        let params = kdf::calibrate(700);
-        let mut vault = Vault::create(vault_path, new_master_password, params)?;
-        for record in records {
-            vault.import_record(record.clone())?;
-        }
-        Ok::<Vault, Error>(vault)
+        std::fs::rename(staged, vault_path)
     })();
-    created.map_err(|err| {
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(vault_path.with_file_name(format!("envryn.db{suffix}")));
-        }
+    if swapped.is_err() {
         for (src, dst) in moved.iter().rev() {
             let _ = std::fs::rename(dst, src);
         }
-        err.into()
-    })
+        remove_vault_files(staged);
+        return Err(internal(
+            "Could not replace the current vault, so it was left as it was. Close other Envryn windows and try again.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn password() -> Zeroizing<String> {
+        Zeroizing::new("a test password".to_string())
+    }
+
+    #[test]
+    fn a_restore_that_cannot_swap_puts_the_original_back() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!("envryn-swap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("envryn.db");
+        std::fs::write(&path, b"original")?;
+
+        let missing = dir.join("never-built.db");
+        assert!(swap_in_restored_vault(&path, &missing).is_err());
+        assert_eq!(std::fs::read(&path)?, b"original");
+
+        std::fs::write(&missing, b"restored")?;
+        assert!(swap_in_restored_vault(&path, &missing).is_ok());
+        assert_eq!(std::fs::read(&path)?, b"restored");
+        let kept = std::fs::read_dir(&dir)?
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().contains("pre-restore"));
+        assert!(kept, "the replaced vault must be kept, not deleted");
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_staged_restore_is_complete_and_leaves_no_sidecar_files(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("envryn-stage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("envryn.db");
+        let mut source = Vault::create(&dir.join("s.db"), &password(), kdf::KdfParams::MINIMUM)?;
+        source.create_secret(envryn_core::vault::api_key(
+            "K",
+            "P",
+            envryn_core::model::Environment::Production,
+            "v",
+        ))?;
+        let Ok(staged) = build_restored_vault(&path, &password(), source.export_all()?) else {
+            return Err("the restored vault was not built".into());
+        };
+        assert!(!with_suffix(&staged, "-wal").exists());
+        assert!(!path.exists(), "nothing is in place until the swap");
+
+        assert!(swap_in_restored_vault(&path, &staged).is_ok());
+        let mut vault = Vault::open(&path)?;
+        vault.unlock(&password())?;
+        assert_eq!(vault.count()?, 1);
+        drop(vault);
+        drop(source);
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
 }

@@ -2,17 +2,23 @@ import * as React from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Plus, ChevronLeft, Pencil, Check, Trash2, Upload, X as XIcon } from "lucide-react";
 import { toast } from "sonner";
-import { type Environment, type Project, type Secret } from "@/lib/envryn-data";
+import {
+  environmentLabel,
+  environmentOrder,
+  type Environment,
+  type Project,
+} from "@/lib/envryn-data";
 import * as ipc from "@/lib/ipc";
 import {
   useDeleteProject,
   useProjects,
+  useProjectsLoaded,
   useRenameProject,
   useSecretList,
-  useUpdateSecret,
 } from "@/lib/use-vault";
 import { SecretList } from "@/components/envryn/SecretList";
 import { useVaultUI } from "@/components/envryn/vault-context";
+import { buttonVariants } from "@/components/envryn/button-styles";
 import {
   Button,
   ConfirmDialog,
@@ -25,15 +31,15 @@ import {
   Tabs,
 } from "@/components/envryn/ui";
 
-function NotFound({ projectId }: Readonly<{ projectId: string }>) {
+function NotFound() {
   return (
     <div className="px-5 py-10">
       <EmptyState
         title="That project no longer exists"
-        body={`No project with the identifier "${projectId}" is available in this vault.`}
+        body="It may have been renamed or deleted, here or on another device."
         action={
-          <Link to="/vault/projects">
-            <Button variant="primary">Back to projects</Button>
+          <Link to="/vault/projects" className={buttonVariants({ variant: "primary" })}>
+            Back to projects
           </Link>
         }
       />
@@ -43,18 +49,13 @@ function NotFound({ projectId }: Readonly<{ projectId: string }>) {
 
 export const Route = createFileRoute("/vault/projects/$projectId")({
   validateSearch: (s: Record<string, unknown>) => ({
-    env: (s["env"] as string) || undefined,
+    env: environmentOrder.find((env) => env === s["env"]),
   }),
   component: ProjectDetails,
 });
 
-/**
- * Renaming updates every filed secret and, for first-class projects, the
- * encrypted project metadata while preserving its stable route ID. Legacy
- * projects inferred from records continue to use a name-derived route slug.
- */
-function ProjectTitle({ project, secrets }: Readonly<{ project: Project; secrets: Secret[] }>) {
-  const updateSecret = useUpdateSecret();
+/** Renaming moves the project's secrets with it, all or nothing, in the Rust core. */
+function ProjectTitle({ project }: Readonly<{ project: Project }>) {
   const renameProject = useRenameProject();
   const navigate = useNavigate();
   const [renaming, setRenaming] = React.useState(false);
@@ -78,27 +79,24 @@ function ProjectTitle({ project, secrets }: Readonly<{ project: Project; secrets
     }
     setSaving(true);
     try {
-      const inProject = secrets.filter((s) => s.project === project.name);
-      await Promise.all(
-        inProject.map((s) => updateSecret.mutateAsync({ id: s.id, input: { project: trimmed } })),
-      );
-      const firstClass = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(project.id);
-      if (firstClass) {
-        await renameProject.mutateAsync({ id: project.id, name: trimmed });
-      }
+      const renamed = await renameProject.mutateAsync({ name: project.name, newName: trimmed });
       setRenaming(false);
       toast(`Renamed to "${trimmed}"`);
-      const newId = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      void navigate({
-        to: "/vault/projects/$projectId",
-        params: { projectId: firstClass ? project.id : newId },
-        search: { env: undefined },
-      });
+      if (renamed.id !== project.id) {
+        // It was known only from its secrets until now, and has just been
+        // given an ID of its own.
+        void navigate({
+          to: "/vault/projects/$projectId",
+          params: { projectId: renamed.id },
+          search: { env: undefined },
+          replace: true,
+        });
+      }
     } catch (err) {
       toast(
         err instanceof ipc.IpcError
           ? err.message
-          : "Could not rename every secret in this project.",
+          : "This project could not be renamed. Nothing was changed.",
       );
     } finally {
       setSaving(false);
@@ -110,6 +108,7 @@ function ProjectTitle({ project, secrets }: Readonly<{ project: Project; secrets
       <span className="inline-flex items-center gap-1.5">
         <Input
           autoFocus
+          aria-label="Project name"
           value={name}
           disabled={saving}
           onChange={(event) => setName(event.target.value)}
@@ -119,10 +118,10 @@ function ProjectTitle({ project, secrets }: Readonly<{ project: Project; secrets
           }}
           className="h-7 w-[220px] text-[13px]"
         />
-        <IconButton label="Save name" onClick={() => void save()}>
+        <IconButton label="Save name" disabled={saving} onClick={() => void save()}>
           <Check />
         </IconButton>
-        <IconButton label="Cancel rename" onClick={cancel}>
+        <IconButton label="Cancel rename" disabled={saving} onClick={cancel}>
           <XIcon />
         </IconButton>
       </span>
@@ -145,10 +144,12 @@ function ProjectTitle({ project, secrets }: Readonly<{ project: Project; secrets
   );
 }
 
+/** Project and environment are the page itself, so the rows need not repeat them. */
+const COLUMNS: ("type" | "updated")[] = ["type", "updated"];
+
 function emptyTitle(query: string, environment: string, projectSecretCount: number): string {
   if (query) return `No results for "${query}"`;
   if (projectSecretCount === 0) return "No secrets yet";
-  if (environment === "—") return "No secrets without an environment";
   return `No secrets in ${environment}`;
 }
 
@@ -163,6 +164,7 @@ function deleteProjectBody(count: number): string {
 function ProjectDetails() {
   const secrets = useSecretList();
   const projects = useProjects();
+  const projectsLoaded = useProjectsLoaded();
   const { projectId } = Route.useParams();
   const { env } = Route.useSearch();
   const { openAdd, openImport } = useVaultUI();
@@ -175,31 +177,33 @@ function ProjectDetails() {
   // Projects include encrypted project metadata and legacy names inferred
   // from records, both of which are loaded through vault queries.
   const project = projects.find((p) => p.id === projectId);
-  const [active, setActive] = React.useState<string | null>(env ?? null);
+  const [active, setActive] = React.useState<Environment | null>(env ?? null);
 
-  if (!project) {
-    // Still loading, or the project is genuinely gone.
-    return secrets.length === 0 ? null : <NotFound projectId={projectId} />;
-  }
-
-  const currentEnvironment = active ?? project.environments[0]?.name ?? "—";
-  const projectSecretCount = project.environments.reduce((sum, e) => sum + e.count, 0);
-
+  const currentEnvironment: Environment =
+    // The chosen one may be gone, if its last secret was moved or deleted.
+    project?.environments.find((e) => e.name === active)?.name ??
+    project?.environments[0]?.name ??
+    "—";
+  const projectName = project?.name.toLowerCase();
   const items = secrets
     .filter(
       (s) =>
-        s.project === project.name &&
-        s.environment === (currentEnvironment as Environment) &&
+        s.project.toLowerCase() === projectName &&
+        s.environment === currentEnvironment &&
         s.name.toLowerCase().includes(q.trim().toLowerCase()),
     )
     .sort((a, b) =>
       sort === "name" ? a.name.localeCompare(b.name) : a.type.localeCompare(b.type),
     );
 
+  if (!project) return projectsLoaded ? <NotFound /> : null;
+
+  const projectSecretCount = project.environments.reduce((sum, e) => sum + e.count, 0);
+
   return (
     <>
       <PageHeader
-        title={<ProjectTitle project={project} secrets={secrets} />}
+        title={<ProjectTitle project={project} />}
         back={
           <Link
             to="/vault/projects"
@@ -225,7 +229,7 @@ function ProjectDetails() {
               onClick={() =>
                 openImport({
                   project: project.name,
-                  environment: currentEnvironment as Environment,
+                  environment: currentEnvironment,
                 })
               }
             >
@@ -234,9 +238,7 @@ function ProjectDetails() {
             </Button>
             <Button
               variant="primary"
-              onClick={() =>
-                openAdd({ project: project.name, environment: currentEnvironment as Environment })
-              }
+              onClick={() => openAdd({ project: project.name, environment: currentEnvironment })}
             >
               <Plus />
               Add secret
@@ -251,11 +253,11 @@ function ProjectDetails() {
             variant="segmented"
             items={project.environments.map((e) => ({
               value: e.name,
-              label: e.name,
+              label: environmentLabel(e.name),
               count: e.count,
             }))}
             value={currentEnvironment}
-            onChange={setActive}
+            onChange={(value) => setActive(value as Environment)}
           />
         )}
 
@@ -270,7 +272,12 @@ function ProjectDetails() {
             }
             className="max-w-[260px]"
           />
-          <Select value={sort} onChange={(e) => setSort(e.target.value)} className="w-[130px]">
+          <Select
+            aria-label="Sort secrets"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="w-[130px]"
+          >
             <option value="name">Sort by name</option>
             <option value="type">Sort by type</option>
           </Select>
@@ -278,10 +285,10 @@ function ProjectDetails() {
 
         {items.length === 0 ? (
           <EmptyState
-            title={emptyTitle(q, currentEnvironment, projectSecretCount)}
+            title={emptyTitle(q, environmentLabel(currentEnvironment), projectSecretCount)}
             body={
               q
-                ? "Try another name, project, or tag."
+                ? "Try another name, or look in another environment."
                 : projectSecretCount === 0
                   ? "Add a secret, or import a .env file."
                   : "Add a secret to this environment."
@@ -294,7 +301,7 @@ function ProjectDetails() {
                     onClick={() =>
                       openAdd({
                         project: project.name,
-                        environment: currentEnvironment as Environment,
+                        environment: currentEnvironment,
                       })
                     }
                   >
@@ -306,7 +313,7 @@ function ProjectDetails() {
                     onClick={() =>
                       openImport({
                         project: project.name,
-                        environment: currentEnvironment as Environment,
+                        environment: currentEnvironment,
                       })
                     }
                   >
@@ -318,7 +325,7 @@ function ProjectDetails() {
             }
           />
         ) : (
-          <SecretList items={items} columns={["project", "environment", "type", "updated"]} />
+          <SecretList items={items} columns={COLUMNS} />
         )}
       </div>
       <ConfirmDialog
