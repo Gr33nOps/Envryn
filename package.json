@@ -18,6 +18,8 @@
     "patch:android-mdns": "node .dev-tools/patch-android-mdns.mjs",
     "test:e2e": "playwright test",
     "screenshots:readme": "playwright test --config playwright.screenshots.config.ts",
+    "screenshots:site": "playwright test --config playwright.site.config.ts",
+    "site:build": "node site/build.mjs",
     "test:bundle-budget": "node .dev-tools/check-bundle-budget.mjs",
     "test:docs": "node .dev-tools/check-docs.mjs",
     "test:security-invariants": "node .dev-tools/verify-security-invariants.mjs",
