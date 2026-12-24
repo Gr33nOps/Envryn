@@ -35,7 +35,7 @@ function NotFoundComponent() {
  * The detail goes to the console for local debugging and no further -- Envryn
  * uploads nothing (see THREAT_MODEL.md, V-10).
  */
-function ErrorComponent({ error, reset }: Readonly<{ error: Error; reset: () => void }>) {
+function ErrorComponent({ error, reset }: Readonly<{ error: unknown; reset: () => void }>) {
   console.error(error);
   const router = useRouter();
 

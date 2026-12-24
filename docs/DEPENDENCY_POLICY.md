@@ -86,6 +86,9 @@ local gate (`npm run security:scan`), and OSV-Scanner covers both lockfiles in C
 Dependabot opens at most one grouped pull request a month for each ecosystem. Major versions are
 upgraded by hand.
 
+GitHub does not run CodeQL on pull requests that Dependabot opens, and `main` requires it. To merge
+an update, put its commit on a branch of your own and open the pull request from there.
+
 ---
 
 ## 7. Current core dependencies

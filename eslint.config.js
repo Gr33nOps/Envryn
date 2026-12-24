@@ -43,7 +43,10 @@ export default tseslint.config(
       // opens, closes, or changes selection. Keep those explicit effects;
       // the React Hooks 7 preset's blanket prohibition is not applicable.
       "react-hooks/set-state-in-effect": "off",
-      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "react-refresh/only-export-components": [
+        "warn",
+        { allowConstantExport: true, extraHOCs: ["createFileRoute", "createRootRouteWithContext"] },
+      ],
       "@typescript-eslint/no-unused-vars": "off",
 
       // INV-010: Envryn makes no outbound network connection. The UI talks to
