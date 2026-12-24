@@ -23,7 +23,7 @@ covers testing both states).
 
 - [ ] Confirm the VM snapshot is clean (see "What 'clean' means" above).
 - [ ] Get the two installer files onto the VM (copy them in, or download from wherever they were
-      shared - see `BETA_RELEASE_CHECKLIST.md` for where a real beta build's artifacts and their
+      shared - see `RELEASE_CHECKLIST.md` for where a real build's artifacts and their
       checksums are published). You need both: the `.msi` and the `...-setup.exe` (NSIS).
 - [ ] **Verify each installer's checksum before running anything.** Open PowerShell (Start menu →
       type `PowerShell` → Enter) and run, for each file:
@@ -67,7 +67,7 @@ snapshot between them) - they behave differently and both need their own clean-m
       you run either installer. **This is expected and correct right now** - see
       `RELEASE_SIGNING.md`; the build is genuinely unsigned. Seeing this warning is a *pass* for
       this specific check, not a bug. (What it should say is covered by whatever label the actual
-      release build used - see `BETA_RELEASE_CHECKLIST.md`.)
+      release build used - see `RELEASE_CHECKLIST.md`.)
 
 ## 2. First launch
 
