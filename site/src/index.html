@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Envryn: a private vault for API keys and other developer secrets</title>
+    <meta
+      name="description"
+      content="Envryn is a free, open-source vault for API keys, database logins and SSH keys. It runs on your Windows PC and Android phone, with no account and no cloud."
+    />
+    <link rel="canonical" href="https://gr33nops.github.io/Envryn/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Envryn: get your secrets out of .env files" />
+    <meta
+      property="og:description"
+      content="A free, open-source vault for developer secrets on Windows and Android. No account, no cloud."
+    />
+    <meta property="og:url" content="https://gr33nops.github.io/Envryn/" />
+    <meta property="og:image" content="https://gr33nops.github.io/Envryn/img/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A .env file, half readable and half encrypted" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#00b24c" />
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <link rel="icon" href="favicon.png" type="image/png" sizes="any" />
+    <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css?v=__HASH__" />
+    <script type="module" src="main.js?v=__HASH__"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <svg hidden>
+      <symbol id="mark" viewBox="0 0 512 512">
+        <path
+          d="M256 29 449 141v230L256 483 63 371V141Z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="57"
+          stroke-linejoin="round"
+        />
+        <circle cx="256" cy="302" r="50" fill="currentColor" />
+        <path d="M227 330h58v130h-58z" fill="currentColor" />
+      </symbol>
+    </svg>
+
+    <header class="field">
+      <div class="bar wrap">
+        <a class="brand" href="./" aria-label="Envryn home">
+          <svg aria-hidden="true"><use href="#mark" /></svg>
+          <span>Envryn</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="#app">The app</a>
+          <a href="#sync">Sync</a>
+          <a href="#security">Security</a>
+          <a href="https://github.com/Gr33nOps/Envryn">GitHub</a>
+          <a class="nav-download" href="#download">Download</a>
+        </nav>
+      </div>
+
+      <section class="hero wrap" id="main">
+        <h1>Get your secrets out of .env files</h1>
+        <div class="hero-side">
+          <p>
+            Envryn is a free, encrypted vault for API keys, database logins and SSH keys. It lives
+            on your PC and your phone. There is no account and no cloud.
+          </p>
+          <div class="actions">
+            <a class="button" data-download href="{{setup}}">Download for Windows</a>
+            <a class="plain" data-other href="{{apk}}">Get the Android app</a>
+          </div>
+          <p class="fine" data-note>Version {{version}} beta. Open source under the MIT license.</p>
+        </div>
+      </section>
+
+      <figure class="seal wrap" aria-labelledby="seal-caption">
+        <div class="file" data-seal>
+          <div class="side side-open">
+            <pre><code><span class="c"># Bakery Shop, production</span>
+<b>STRIPE_SECRET_KEY</b>=sk_live_not-a-real-key
+<b>DB_HOST</b>=db.bakery.example
+<b>DB_PASSWORD</b>=butter-croissant-42
+<b>OPENAI_API_KEY</b>=sk-proj-also-made-up
+<b>GITHUB_TOKEN</b>=ghp_nice-try-though
+<b>SSH_PASSPHRASE</b>=flour-water-salt</code></pre>
+          </div>
+          <div class="side side-sealed" aria-hidden="true">
+            <pre><code>&nbsp;
+63b8103051c856014220bcabd9135a27dd6562773643b909c98db4d1b370a06c413ee474cc0376be7100b6f211558148efb044e82845a2c55fdf382de89940d57ac99513d4ab09c0e6565d
+600ac93f108ee6e7c7ec464b044810bcf5a82b7218fe3d4aa20a2e6338d9cb120e26dd845662db996fa47db9965f1a8544b646dd0b52f066fe44a4570de18064e64e967c22119b5c91d9a3
+fcfa5899d59a2090aaaaa22fbb870ed7932e50e6bf9aa6ce6d788741e71beccf782d62ddcfad790e67863a06e6cde01dd10f474c8a480b8dff8d5f81baf8293c77bdc169f37d071f003cf3
+5820de11b79df03b8f2c3999d834fba5b4eb9c6a210601dda64ba7da0cc74015c2caaa8c8d57f0588d345221c0991b331008e9bfc44052c21c27be0731a498b1ae76731e1d17516a86d49f
+614c81208fb53390cdc76d4202c10d370f0ce06e9433a9db539c12b22e78badbb0ef50ceaf3142bc2daf3f8e1f7aea46e89819e7cb740bedc85dc5e4713cbea43f0c9de9bbd00073b30f38
+dd30fcbc38c05125d1672260e51380fb506bce2ae96a68faf8012b027e1f9086be0879970d3c411474ff88f76ce0390a97e2191626bcb4fd5627c352e7ba01e7e89de87b12096924333f2b</code></pre>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value="46"
+            aria-label="Move the seal across the file"
+            aria-valuetext="46% readable"
+          />
+          <span class="handle" aria-hidden="true"
+            ><svg><use href="#mark" /></svg
+          ></span>
+        </div>
+        <figcaption id="seal-caption">
+          <span>What you see</span>
+          <span>What someone who steals the file sees</span>
+        </figcaption>
+      </figure>
+    </header>
+
+    <main>
+      <section class="app" id="app">
+        <div class="wrap app-head">
+          <h2>Every key, in one place you can search</h2>
+          <p>
+            Sort by project and by development, staging or production. Open a secret to see all of
+            its fields, copy what you need, and Envryn clears it from the clipboard after 30
+            seconds.
+          </p>
+        </div>
+        <div class="stage wrap">
+          <img
+            class="shot-pc"
+            src="img/desktop-secret.webp"
+            width="2880"
+            height="1720"
+            alt="Envryn on Windows. A list of eight secrets from three projects, with a database login open beside it showing host, port, username and password."
+          />
+          <img
+            class="shot-phone"
+            src="img/phone-vault.webp"
+            width="1082"
+            height="2202"
+            loading="lazy"
+            alt="The same vault in the Envryn Android app."
+          />
+        </div>
+        <p class="wrap fine shot-note">Real app, made-up secrets.</p>
+      </section>
+
+      <section class="know wrap" id="recognise">
+        <div>
+          <h2>It knows a Stripe key when it sees one</h2>
+          <p>
+            Paste a value and Envryn suggests its type and its usual name. It knows more than 70
+            formats, using rules that run on your device. If it doesn’t recognise something, it says
+            so.
+          </p>
+          <p>
+            Moving in is quicker still: drop a <code>.env</code> file on the window and every line
+            is imported. Any line it can’t read is listed for you.
+          </p>
+        </div>
+        <div class="try" data-try hidden>
+          <label for="try-value">Try it with a made-up key</label>
+          <input
+            id="try-value"
+            type="text"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength="200"
+          />
+          <div class="samples" role="group" aria-label="Examples">
+            <button type="button" data-sample="sk_live_51ABCdef">Stripe</button>
+            <button type="button" data-sample="ghp_1234567890abcdef">GitHub</button>
+            <button type="button" data-sample="postgres://localhost/shop">Postgres</button>
+            <button type="button" data-sample="MAPS_KEY=abc123">A .env line</button>
+            <button type="button" data-sample="correct horse battery">Something else</button>
+          </div>
+          <dl aria-live="polite">
+            <div>
+              <dt>Type</dt>
+              <dd data-type></dd>
+            </div>
+            <div>
+              <dt>Suggested name</dt>
+              <dd data-name></dd>
+            </div>
+          </dl>
+          <p class="fine">This box uses the app’s own rules. Nothing you type leaves this page.</p>
+        </div>
+      </section>
+
+      <section class="sync" id="sync">
+        <div class="wrap sync-grid">
+          <div class="sync-copy">
+            <h2>Your phone and PC sync directly</h2>
+            <p>
+              Pair them once and they keep each other up to date over your own Wi-Fi whenever both
+              are open and unlocked. No server sits in between.
+            </p>
+            <ol>
+              <li>On your PC, open Trusted devices and choose Pair a device.</li>
+              <li>On your phone, choose Join an existing vault and enter what the PC shows.</li>
+              <li>Check that both screens show the same six digits, then trust the device.</li>
+            </ol>
+          </div>
+          <div class="pair">
+            <img
+              class="pair-pc"
+              src="img/desktop-pair.webp"
+              width="840"
+              height="708"
+              loading="lazy"
+              alt="The pairing window on Windows, showing the verification code 730164."
+            />
+            <img
+              class="pair-phone"
+              src="img/phone-pair.webp"
+              width="1082"
+              height="2202"
+              loading="lazy"
+              alt="The pairing screen on Android, showing the same verification code 730164."
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="habits wrap">
+        <h2>It looks after the details</h2>
+        <dl>
+          <div>
+            <dt>Locks itself</dt>
+            <dd>
+              After five idle minutes, or a time you choose. On Android, as soon as you leave the
+              app.
+            </dd>
+          </div>
+          <div>
+            <dt>Stays out of screenshots</dt>
+            <dd>Windows and Android are both told not to capture the Envryn window.</dd>
+          </div>
+          <div>
+            <dt>Warns you before keys expire</dt>
+            <dd>Set a date on any secret and the list flags it as the day gets close.</dd>
+          </div>
+          <div>
+            <dt>Backs up where you like</dt>
+            <dd>
+              One encrypted file with its own password, saved to any folder or drive you pick.
+            </dd>
+          </div>
+          <div>
+            <dt>Opens with Windows Hello</dt>
+            <dd>Turn it on in Settings to unlock with your face, fingerprint or PIN.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="security" id="security">
+        <div class="wrap">
+          <h2>What it protects, and what it can’t</h2>
+          <p class="lead">
+            A security tool should be clear about its limits. These come from Envryn’s published
+            threat model.
+          </p>
+          <div class="limits">
+            <div>
+              <h3>Envryn protects you if</h3>
+              <ul>
+                <li>your laptop or phone is stolen while the vault is locked</li>
+                <li>someone copies the vault file</li>
+                <li>another person on your Wi-Fi is watching the traffic</li>
+                <li>an unknown device tries to sync with yours</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Envryn can’t help if</h3>
+              <ul>
+                <li>malware is running while your vault is unlocked</li>
+                <li>your master password is easy to guess</li>
+                <li>you forget that password, because nobody can reset it</li>
+                <li>a service leaks your key from its own side</li>
+              </ul>
+            </div>
+          </div>
+          <div class="facts">
+            <p>
+              Each record is sealed on its own with XChaCha20-Poly1305, including its name, project
+              and notes. Your master password is stretched with Argon2id. Someone holding the file
+              can still count the records and see when each one changed.
+            </p>
+            <p>
+              Envryn is in beta and has had no independent audit. The code is public, so you can
+              check all of this yourself: read the
+              <a href="https://github.com/Gr33nOps/Envryn/blob/main/docs/THREAT_MODEL.md"
+                >threat model</a
+              >, the
+              <a href="https://github.com/Gr33nOps/Envryn/blob/main/docs/CRYPTOGRAPHY.md"
+                >cryptography notes</a
+              >
+              or the <a href="https://github.com/Gr33nOps/Envryn">source</a>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="download" id="download">
+        <div class="wrap">
+          <h2>Download Envryn {{version}}</h2>
+          <ul class="files">
+            <li>
+              <div>
+                <h3>Windows</h3>
+                <p>The usual setup wizard. It includes everything needed to install offline.</p>
+              </div>
+              <a class="button" href="{{setup}}">Download setup, {{setupSize}}</a>
+            </li>
+            <li data-android>
+              <div>
+                <h3>Android</h3>
+                <p>One APK for Android 10 and newer. Allow the install when your phone asks.</p>
+              </div>
+              <a class="button" href="{{apk}}">Download APK, {{apkSize}}</a>
+            </li>
+            <li>
+              <div>
+                <h3>Windows, managed PCs</h3>
+                <p>The same app as an MSI package.</p>
+              </div>
+              <a class="button quiet" href="{{msi}}">Download MSI, {{msiSize}}</a>
+            </li>
+          </ul>
+          <div class="check">
+            <div>
+              <h3>Windows may show a warning</h3>
+              <p>
+                Envryn isn’t code-signed yet, so SmartScreen can say “unknown publisher”. Check your
+                download first: run this in PowerShell and compare the result with the
+                <a href="{{sums}}">published checksums</a>.
+              </p>
+            </div>
+            <div class="command">
+              <code id="hash-command">Get-FileHash .\Envryn_{{version}}_x64-setup.exe</code>
+              <button type="button" data-copy="hash-command" hidden>Copy command</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="questions wrap">
+        <h2>Before you install</h2>
+        <div>
+          <details>
+            <summary>What does it cost?</summary>
+            <p>
+              Nothing. Envryn is free and open source. If it helps you, you can
+              <a href="https://ko-fi.com/zain021xd">support it on Ko-fi</a>.
+            </p>
+          </details>
+          <details>
+            <summary>What if I forget my master password?</summary>
+            <p>
+              The vault stays locked. There is no reset, because no one else has a copy of your
+              password. Choose one you will remember, and test a backup before you rely on it.
+            </p>
+          </details>
+          <details>
+            <summary>Is there a Mac, Linux or iPhone version?</summary>
+            <p>No. Envryn runs on Windows and on Android 10 or newer.</p>
+          </details>
+          <details>
+            <summary>Does it send anything anywhere?</summary>
+            <p>
+              Only to devices you paired, over your local network. The app has no analytics and
+              makes no web requests. That also means it can’t update itself, so check this page or
+              <a href="https://github.com/Gr33nOps/Envryn/releases">GitHub</a> for new versions.
+            </p>
+          </details>
+          <details>
+            <summary>Will an update delete my secrets?</summary>
+            <p>
+              No. Install the new version over the old one and your vault stays in place.
+              Uninstalling on Windows keeps the vault too. On Android, uninstalling removes it, so
+              make a backup first.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#main">
+          <svg aria-hidden="true"><use href="#mark" /></svg>
+          <span>Envryn</span>
+        </a>
+        <nav aria-label="More">
+          <a href="https://github.com/Gr33nOps/Envryn">Source code</a>
+          <a href="https://github.com/Gr33nOps/Envryn/blob/main/CHANGELOG.md">Changelog</a>
+          <a href="https://github.com/Gr33nOps/Envryn/blob/main/docs/README.md">Documentation</a>
+          <a href="https://github.com/Gr33nOps/Envryn/issues/new/choose">Report a bug</a>
+          <a href="https://github.com/Gr33nOps/Envryn/security/policy">Report a security problem</a>
+        </nav>
+        <p class="fine">This site has no cookies, no analytics and no third-party requests.</p>
+      </div>
+    </footer>
+  </body>
+</html>

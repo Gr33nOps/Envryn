@@ -15,9 +15,11 @@ Keep API keys, tokens, database credentials, SSH keys, and secure notes encrypte
 [![Windows](https://img.shields.io/badge/Windows-supported-0a84ff)](#install)
 [![Android](https://img.shields.io/badge/Android-beta-3ddc84)](#install)
 
-[Download](https://github.com/Gr33nOps/Envryn/releases) · [Security](.github/SECURITY.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Support the project](https://ko-fi.com/zain021xd)
+[Website](https://gr33nops.github.io/Envryn/) · [Download](https://gr33nops.github.io/Envryn/#download) · [Security](.github/SECURITY.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Support the project](https://ko-fi.com/zain021xd)
 
 </div>
+
+<a href="https://gr33nops.github.io/Envryn/"><img src="site/public/img/share.png" alt="Get your secrets out of .env files. A sample file, readable on the left and encrypted on the right."></a>
 
 ## See Envryn in action
 
