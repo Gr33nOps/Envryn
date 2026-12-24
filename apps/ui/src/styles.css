@@ -77,7 +77,7 @@
 
   --destructive: oklch(0.638 0.196 24);
   --destructive-foreground: oklch(0.98 0.002 260);
-  --destructive-muted: oklch(0.638 0.196 24 / 14%);
+  --destructive-muted: oklch(0.638 0.196 24 / 9%);
   --success: oklch(0.7 0.15 152);
   --warning: oklch(0.79 0.135 78);
   --info: oklch(0.68 0.11 240);
@@ -423,7 +423,16 @@
     background: var(--surface-2);
   }
 
+  /* Hidden from view only, so the button keeps its name. */
   .topbar-search > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .topbar-search > .kbd {
     display: none;
   }
 

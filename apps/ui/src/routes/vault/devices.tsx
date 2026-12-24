@@ -482,7 +482,7 @@ function TrustedDevices() {
         open={Boolean(revoking)}
         onOpenChange={(open) => !open && setRevoking(null)}
         title={`Revoke ${revoking?.name}?`}
-        body="This device will stop syncing with the vault. You will need to pair it again to reconnect."
+        body="It will stop syncing, but it keeps the copy of the vault it already has, and its own master password still opens that copy. If the device was lost or stolen, replace the keys and passwords in your vault."
         confirmLabel="Revoke device"
         onConfirm={() => void confirmRevoke()}
       />

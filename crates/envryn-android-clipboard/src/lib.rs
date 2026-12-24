@@ -27,6 +27,12 @@ struct WriteRequest {
     text: String,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenRequest {
+    url: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReadResponse {
@@ -46,6 +52,14 @@ impl<R: Runtime> SensitiveClipboard<R> {
         self.0
             .run_mobile_plugin::<ReadResponse>("readText", ())
             .map(|response| response.text)
+            .map_err(Into::into)
+    }
+
+    /// Hand a web page to the user's browser. Not a clipboard task, but it
+    /// needs the same activity bridge and does not merit a second plugin.
+    pub fn open_in_browser(&self, url: String) -> Result<()> {
+        self.0
+            .run_mobile_plugin("openInBrowser", OpenRequest { url })
             .map_err(Into::into)
     }
 

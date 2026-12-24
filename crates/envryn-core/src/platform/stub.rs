@@ -33,6 +33,10 @@ pub fn clear_clipboard() -> Result<()> {
     Err(Error::PlatformUnavailable)
 }
 
+pub fn open_in_browser(_url: &str) -> Result<()> {
+    Err(Error::PlatformUnavailable)
+}
+
 pub fn exclude_window_from_capture(_hwnd: isize) -> Result<()> {
     Err(Error::PlatformUnavailable)
 }

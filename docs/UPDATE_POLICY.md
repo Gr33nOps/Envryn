@@ -1,12 +1,9 @@
-# Envryn - Update Policy (v0.1.x)
+# Envryn - Update Policy
 
-## Decision: no auto-updater for v0.1.x, and that is the right call right now, not a gap to
-## apologize for
+## Decision: no auto-updater
 
-Envryn ships with **no update-checking code of any kind** - confirmed structurally, not just by
-absence of a feature flag: zero `tauri-plugin-*` dependencies exist in the tree at all (see
-`audits/SECURITY_REMEDIATION_REPORT.md` §13/§14), so there is no `tauri-plugin-updater`, no
-background version check, and no code path that could silently fetch and run a different binary
+Envryn never contacts a server to look for updates - there is no HTTP client in the build
+(`deny.toml` bans them), no `tauri-plugin-updater`, no background version check, and no code path that could silently fetch and run a different binary
 than the one the user installed.
 
 This is a deliberate evaluation, not an oversight, and specifically because of *what* Envryn is:
@@ -21,14 +18,17 @@ This is a deliberate evaluation, not an oversight, and specifically because of *
    `releasing/RELEASE_SIGNING.md`). Shipping an auto-updater before the underlying binaries are even signed
    would train users to trust silent, unverified binary replacement - precisely the pattern a
    password manager should not normalize.
-3. **v0.1.x is not yet a public release.** There is no install base to protect from
-   fragmentation yet, and no track record of update cadence to build automation around
-   prematurely.
 
-**Revisit this, not before:** real Authenticode signing exists (`releasing/RELEASE_SIGNING.md`), and there
-is an actual install base past the private/beta stage this project is at today. Adding
-`tauri-plugin-updater` at that point is an additive change - it does not require redesigning
-anything reviewed in this document or in `releasing/RELEASE_SIGNING.md`.
+**Revisit this** once real Authenticode signing exists (`releasing/RELEASE_SIGNING.md`).
+
+## How users find out about a new version
+
+**Settings > Check for updates** opens the download page in the user's own browser. The page
+compares the installed version with the latest release and says whether there is anything to
+install. The app makes no request itself. The address is fixed in the Rust code, and the installed
+version travels in the part of the address after `#`, which browsers do not send to the server.
+
+Watching releases on GitHub is the alternative for anyone who wants to be notified.
 
 ## The manual update process, until then
 
@@ -63,19 +63,3 @@ what "the real download" looks like.
    independent integrity check for free: Windows itself will show the binary as signed by a
    verified publisher, on top of the checksum comparison above - belt and suspenders, not a
    replacement for either.
-
-## What this policy does not cover
-
-- **Notifying users a new version exists at all.** With no updater, that notification channel
-  doesn't exist yet either - today, "check the Releases page yourself" is the whole mechanism.
-  Worth a lightweight, explicitly-user-initiated "check for updates" IPC command (a single HTTPS
-  GET to the GitHub Releases API, surfaced in Settings, never automatic) as a real middle ground
-  before a full auto-updater - noted here as a reasonable next step, not built in this pass since
-  it wasn't asked for and touches new network-egress surface that deserves its own review when it
-  is.
-- **Downgrade protection.** `WindowsConfig.allow_downgrades` defaults to `true` in Tauri's own
-  schema (verified against the pinned `tauri-utils` source, see `releasing/RELEASE_SIGNING.md`), meaning a
-  user could install an older MSI over a newer one today. Not a vulnerability by itself - the
-  vault's own format-version refusal (`SECURITY_INVARIANTS.md` §11) already prevents an older
-  build from silently misreading a newer vault format - but worth knowing this is the current,
-  unreviewed default rather than a considered choice.

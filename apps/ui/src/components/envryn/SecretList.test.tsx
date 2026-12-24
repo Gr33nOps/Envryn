@@ -65,7 +65,7 @@ describe("SecretList", () => {
     expect(screen.getByText("Production")).toBeInTheDocument();
     expect(screen.getByText("No environment")).toBeInTheDocument();
     expect(screen.getByLabelText("Needs review")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open STRIPE_KEY details" }));
+    fireEvent.click(screen.getByRole("button", { name: /^STRIPE_KEY/ }));
     expect(controls.select).toHaveBeenCalledWith(items[0]);
   });
 
@@ -84,7 +84,7 @@ describe("SecretList", () => {
 
   it("offers reveal, copy, edit, and delete from the context menu", () => {
     render(<SecretList items={items.slice(0, 1)} />);
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Open STRIPE_KEY details" }), {
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^STRIPE_KEY/ }), {
       clientX: 20,
       clientY: 30,
     });

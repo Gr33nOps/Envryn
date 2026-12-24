@@ -30,7 +30,7 @@ function TopBar({ onSearch }: Readonly<{ onSearch: () => void }>) {
       <Wordmark className="mobile-wordmark" size={25} />
       <button
         type="button"
-        aria-label="Search the vault"
+        aria-keyshortcuts="Control+K"
         className="topbar-search group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2 md:max-w-[420px]"
         onClick={onSearch}
       >

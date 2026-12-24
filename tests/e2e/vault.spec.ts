@@ -322,6 +322,9 @@ async function installTauriMock(page: Page) {
         case "vault_disable_platform_protection":
           platformProtectionEnabled = false;
           return null;
+        case "updates_open":
+          document.documentElement.dataset.updatesOpened = "yes";
+          return null;
         case "vault_change_password":
           if (args?.["currentPassword"] !== masterPassword) {
             throw { code: "auth_failed", message: "Authentication failed" };
@@ -609,7 +612,7 @@ test("creates, reveals, edits, persists, searches, and deletes a structured desk
   await add.getByLabel("Tags").fill("qa, release-candidate");
   await add.getByRole("button", { name: "Save secret" }).click();
 
-  const row = page.getByRole("button", { name: "Open QA PostgreSQL details" });
+  const row = page.getByRole("button", { name: /^QA PostgreSQL/ });
   await expect(row).toBeVisible();
   await row.click();
   const panel = page.locator(".secret-panel");
@@ -715,6 +718,8 @@ test("persists desktop settings and exercises Windows unlock, auto-sync, and pas
   await changeDialog.getByLabel("Current password").fill("E2E disposable vault password 42!");
   await changeDialog.getByRole("button", { name: "Change password" }).click();
   await expect(changeDialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-updates-opened", "yes");
   // Rows for actions that do not exist yet were removed.
   await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
 
@@ -797,6 +802,7 @@ test("renames, inspects, and revokes a trusted desktop device", async ({ page },
 
   await page.getByRole("button", { name: "Revoke device" }).click();
   const confirm = page.getByRole("dialog", { name: "Revoke Renamed QA Laptop?" });
+  await expect(confirm).toContainText("keeps the copy of the vault it already has");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText("1 approved device")).toBeVisible();
   await page.getByRole("button", { name: "Revoke device" }).click();
@@ -919,13 +925,13 @@ test("imports reviewed env entries without adding an Imported tag", async ({ pag
   ).toEqual([]);
 
   await dialog.getByRole("button", { name: "Import 2 secrets" }).click();
-  await expect(page.getByRole("button", { name: "Open DATABASE_URL details" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open IGDB_TOKEN details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^DATABASE_URL/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^IGDB_TOKEN/ })).toBeVisible();
   await expect(page.getByText("IMPORTED", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: /^Databases/ }).click();
-  await expect(page.getByRole("button", { name: "Open DATABASE_URL details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^DATABASE_URL/ })).toBeVisible();
   await page.getByRole("link", { name: /^API & tokens/ }).click();
-  await expect(page.getByRole("button", { name: "Open IGDB_TOKEN details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^IGDB_TOKEN/ })).toBeVisible();
 });
 
 test("creates every supported desktop secret type and exposes every category", async ({
@@ -1006,10 +1012,10 @@ test("creates every supported desktop secret type and exposes every category", a
     await dialog.getByLabel("Notes").fill(`Notes for ${item.type}`);
     await dialog.getByLabel("Tags").fill(`qa, ${item.type.toLowerCase().replace(" ", "-")}`);
     await dialog.getByRole("button", { name: "Save secret" }).click();
-    await expect(page.getByRole("button", { name: `Open ${item.name} details` })).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^${item.name}`) })).toBeVisible();
   }
 
-  await expect(page.getByRole("button", { name: /^Open QA / })).toHaveCount(9);
+  await expect(page.getByRole("button", { name: /^QA / })).toHaveCount(9);
   const categoryChecks = [
     ["API & tokens", "QA API Key"],
     ["Databases", "QA Database"],
@@ -1020,7 +1026,7 @@ test("creates every supported desktop secret type and exposes every category", a
   ] as const;
   for (const [category, secret] of categoryChecks) {
     await page.getByRole("link", { name: new RegExp(`^${category}`) }).click();
-    await expect(page.getByRole("button", { name: `Open ${secret} details` })).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^${secret}`) })).toBeVisible();
   }
 });
 
@@ -1097,7 +1103,7 @@ test("renames a project and keeps its secrets attached to the stable project", a
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("heading", { name: /Renamed Project/ })).toBeVisible();
   await expect(page).toHaveURL(/00000000-0000-4000-8000-000000000001/);
-  await expect(page.getByRole("button", { name: "Open Project API Key details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Project API Key/ })).toBeVisible();
 });
 
 test("supports desktop keyboard add, search, lock, failed unlock, and successful unlock", async ({
@@ -1131,7 +1137,7 @@ test("supports desktop keyboard add, search, lock, failed unlock, and successful
   await page.getByLabel("Master password").fill(password);
   await page.getByRole("button", { name: "Unlock vault" }).click();
   await expect(page.getByRole("heading", { name: "Secrets" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open Keyboard Secret details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Keyboard Secret/ })).toBeVisible();
 });
 
 test("keeps 1,000 desktop records and 50 projects searchable and usable", async ({
@@ -1176,7 +1182,7 @@ test("keeps 1,000 desktop records and 50 projects searchable and usable", async 
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   await page.getByRole("button", { name: "Create vault" }).click();
-  await expect(page.getByRole("button", { name: "Open PERF_SECRET_0999 details" })).toBeVisible({
+  await expect(page.getByRole("button", { name: /^PERF_SECRET_0999/ })).toBeVisible({
     timeout: listBudgetMs + 5_000,
   });
   const listReadyMs = await page.evaluate(
@@ -1185,7 +1191,7 @@ test("keeps 1,000 desktop records and 50 projects searchable and usable", async 
       Number.POSITIVE_INFINITY,
   );
   expect(listReadyMs).toBeLessThan(listBudgetMs);
-  await expect(page.getByRole("button", { name: /^Open PERF_SECRET_/ })).toHaveCount(1_000);
+  await expect(page.getByRole("button", { name: /^PERF_SECRET_/ })).toHaveCount(1_000);
 
   await page.keyboard.press("Control+k");
   const search = page.getByPlaceholder("Search by name, project, environment, or type");
@@ -1221,7 +1227,7 @@ test("keeps 1,000 desktop records and 50 projects searchable and usable", async 
   await expect(page.getByText("Project 27", { exact: true })).toBeVisible();
   const projectStarted = Date.now();
   await page.getByText("Project 27", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Open PERF_SECRET_0777 details" })).toBeVisible({
+  await expect(page.getByRole("button", { name: /^PERF_SECRET_0777/ })).toBeVisible({
     timeout: projectBudgetMs + 5_000,
   });
   const projectReadyMs = Date.now() - projectStarted;
@@ -1277,7 +1283,7 @@ test("keeps desktop layouts usable across release resolution and scaling equival
     .fill("A very long project name used for Windows text layout QA");
   await dialog.getByPlaceholder("Paste secret value").fill("FAKE_LONG_LAYOUT_VALUE");
   await dialog.getByRole("button", { name: "Save secret" }).click();
-  const row = page.getByRole("button", { name: `Open ${longName} details` });
+  const row = page.getByRole("button", { name: new RegExp(`^${longName}`) });
   await expect(row).toBeVisible();
   await row.focus();
   await expect(page.getByRole("button", { name: "Copy secret" })).toBeVisible();
@@ -1316,7 +1322,7 @@ test("keeps messages on screen and closes the secret panel on another page", asy
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-  await page.getByRole("button", { name: "Open PANEL_KEY details" }).click();
+  await page.getByRole("button", { name: /^PANEL_KEY/ }).click();
   const remove = page.getByRole("button", { name: "Delete secret" });
   await expect(remove).toBeVisible();
   // Client-side navigation, as the links do; on phones the panel covers them.

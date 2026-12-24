@@ -28,58 +28,12 @@ no-default-features = false
 feature-depth = 1
 
 [advisories]
-# Every ID below was reviewed individually rather than blanket-suppressed --
-# see the reason on each. All but the first are "unmaintained" or "unsound" warnings,
-# not exploitable vulnerabilities in Envryn's own code paths, and every one
-# of them arrives through Tauri's own dependency tree, not through anything
-# this project chose directly.
-#
-# Note on "advisory-not-detected" warnings from `cargo deny check`: these 18
-# crates are still present in Cargo.lock (Cargo resolves and locks
-# dependencies for every target cfg a `[target.'cfg(...)']` section could
-# match, not only the host platform -- confirmed with `cargo tree
-# --target=all`, which does show glib/gtk/webkit2gtk under tauri's Linux
-# backend, unlike a plain `cargo tree`, which silently filters to the host
-# target and made these look absent on a first, incorrect check). Because
-# `[graph].targets` below restricts cargo-deny's own resolved graph to
-# `x86_64-pc-windows-msvc` only, cargo-deny correctly reports these
-# GTK3/Linux-only advisories as "not detected" *in the graph it checks* --
-# that is the target-filtering working as intended, not evidence the crates
-# were removed. The ignore entries stay, so a future change that removes the
-# target filter (or a Linux build target) does not silently start failing.
+# Each ID below was reviewed individually; the reason is on each line. Keep in
+# step with osv-scanner.toml, which also covers targets this graph leaves out.
 ignore = [
     # Remove this once spake2 has a stable release on curve25519-dalek 5.1 or
     # later (0.5.0 is still a pre-release). Keep in step with .cargo/audit.toml.
     { id = "RUSTSEC-2026-0620", reason = "wrong results only from curve25519-dalek 4's AVX-512 backend, which exists only in nightly builds; releases and CI use stable Rust, where the unaffected AVX2 or serial backend is used. Fixed only in 5.1, which spake2 0.4 cannot use" },
-    # gtk-rs GTK3 bindings, unmaintained upstream (10 advisories, one crate
-    # family). Pulled in transitively by `tauri`/`wry`/`tao` for Linux
-    # desktop support -- Envryn ships Windows only (docs/ARCHITECTURE.md
-    # section 7), so this GTK3 code path is never exercised or shipped, and
-    # replacing it is entirely upstream Tauri's decision, not ours to make
-    # by pinning a fork.
-    { id = "RUSTSEC-2024-0411", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0412", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0413", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0414", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0415", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0416", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0417", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0418", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0419", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    { id = "RUSTSEC-2024-0420", reason = "gtk-rs GTK3 bindings, unmaintained upstream; transitive via tauri/wry for Linux support, which this project does not target or ship" },
-    # glib unsoundness in an Iterator impl -- same GTK3/Linux-only path.
-    { id = "RUSTSEC-2024-0429", reason = "unsound Iterator impl in glib, transitive via tauri/wry's GTK3 (Linux-only) backend; not reachable on the Windows build this project ships" },
-    # Small unmaintained utility crates, both transitive and both with no
-    # known vulnerability, only "no longer updated."
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained but has no known vulnerability; transitive via glib-macros (GTK3/Linux-only path, see above)" },
-    # The `unic-*` family (Unicode data crates from the now-archived
-    # rust-unic project), transitive via `urlpattern` (a Tauri dependency
-    # for its URL-pattern matching, unrelated to anything Envryn calls).
-    { id = "RUSTSEC-2025-0075", reason = "unic-char-range is unmaintained (rust-unic project archived); transitive via tauri-utils' urlpattern dependency, not called by this project's own code" },
-    { id = "RUSTSEC-2025-0080", reason = "unic-common is unmaintained (rust-unic project archived); transitive via tauri-utils' urlpattern dependency, not called by this project's own code" },
-    { id = "RUSTSEC-2025-0081", reason = "unic-char-property is unmaintained (rust-unic project archived); transitive via tauri-utils' urlpattern dependency, not called by this project's own code" },
-    { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version is unmaintained (rust-unic project archived); transitive via tauri-utils' urlpattern dependency, not called by this project's own code" },
-    { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident is unmaintained (rust-unic project archived); transitive via tauri-utils' urlpattern dependency, not called by this project's own code" },
 ]
 
 [licenses]

@@ -1,6 +1,6 @@
 # Release process
 
-Envryn releases are built from a clean `main` branch after every required check has passed. The project currently uses beta versions such as `0.1.9-beta`.
+Envryn releases are built from a clean `main` branch after every required check has passed. Versions are plain numbers such as `0.2.1`.
 
 ## 1. Choose the version
 
@@ -43,7 +43,7 @@ npm audit --audit-level=high
 
 Also verify:
 
-- GitHub CI, CodeQL, SonarQube Cloud, and secret scanning pass on the release commit.
+- GitHub CI, CodeQL, and secret scanning pass on the release commit.
 - OSV-Scanner, `cargo-audit`, `cargo-deny`, Semgrep, and Gitleaks report no unreviewed release blocker.
 - The Android release APK builds and uses the established Envryn signing identity.
 - The Windows MSI and NSIS installer build from the same commit.
@@ -65,8 +65,8 @@ Do not publish a new signing identity by accident. Android updates must continue
 
 1. Commit the version and release documentation.
 2. Push `main` and wait for all checks.
-3. Create a signed annotated tag such as `git tag -s v0.1.9-beta -m "Envryn 0.1.9 beta"` at the verified commit.
-4. Create a GitHub prerelease from the prepared notes.
+3. Create a signed annotated tag such as `git tag -s v0.2.1 -m "Envryn 0.2.1"` at the verified commit.
+4. Create a GitHub release from the prepared notes. The website updates itself when it is published.
 5. Upload every artifact and checksum.
 6. Confirm the release workflow generated GitHub artifact attestations for the Windows installers and checksum manifest.
 7. Download or inspect the published asset list and verify the release points to the intended commit.

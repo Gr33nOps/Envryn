@@ -119,7 +119,7 @@ Android row below is not.
   The UI must not claim the vault key is bound to the biometric; only the gate is real Windows
   Hello. See `docs/ARCHITECTURE.md` section 7 and `platform::hello`'s module doc.
 
-- *Android, not implemented*: planned as an AES key in the Android Keystore created with
+- *Android, not implemented*: Android unlocks with the master password only. A possible design is an AES key in the Android Keystore created with
   `setUserAuthenticationRequired(true)`, and `setIsStrongBoxBacked(true)` where StrongBox
   is available. Key invalidation on biometric enrolment change would be **expected behaviour**
   under that design: the platform slot dies, the password slot survives.

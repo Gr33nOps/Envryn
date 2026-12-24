@@ -36,6 +36,32 @@ Denies the clear command without any pre-configured scope.
 <tr>
 <td>
 
+`envryn-android-clipboard:allow-openInBrowser`
+
+</td>
+<td>
+
+Enables the openInBrowser command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`envryn-android-clipboard:deny-openInBrowser`
+
+</td>
+<td>
+
+Denies the openInBrowser command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `envryn-android-clipboard:allow-readText`
 
 </td>

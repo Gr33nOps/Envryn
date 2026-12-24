@@ -281,6 +281,7 @@ dd30fcbc38c05125d1672260e51380fb506bce2ae96a68faf8012b027e1f9086be0879970d3c4114
                 <li>malware is running while your vault is unlocked</li>
                 <li>your master password is easy to guess</li>
                 <li>you forget that password, because nobody can reset it</li>
+                <li>a device you paired is lost and someone can unlock it</li>
                 <li>a service leaks your key from its own side</li>
               </ul>
             </div>
@@ -309,6 +310,7 @@ dd30fcbc38c05125d1672260e51380fb506bce2ae96a68faf8012b027e1f9086be0879970d3c4114
       <section class="download" id="download">
         <div class="wrap">
           <h2>Download Envryn {{version}}</h2>
+          <p class="lead" data-installed="{{version}}" role="status" hidden></p>
           <ul class="files">
             <li>
               <div>
@@ -374,7 +376,8 @@ dd30fcbc38c05125d1672260e51380fb506bce2ae96a68faf8012b027e1f9086be0879970d3c4114
             <summary>Does it send anything anywhere?</summary>
             <p>
               Only to devices you paired, over your local network. The app has no analytics and
-              makes no web requests. That also means it can’t update itself, so check this page or
+              makes no web requests. That also means it can’t update itself. Use Check for updates
+              in Settings, which opens this page, or look on
               <a href="https://github.com/Gr33nOps/Envryn/releases">GitHub</a> for new versions.
             </p>
           </details>

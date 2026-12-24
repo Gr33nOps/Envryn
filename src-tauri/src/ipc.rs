@@ -480,6 +480,31 @@ pub fn conflict_discard(state: State<'_, VaultState>, conflict_id: String) -> Ip
     state.with(|v| v.discard_conflict(&conflict_id))
 }
 
+/// Open the download page in the user's browser, which says whether this
+/// version is the newest.
+///
+/// Envryn makes no request itself. The address is fixed here rather than
+/// passed in, so the UI cannot open anything else. The version travels in the
+/// fragment, which a browser never sends to the server.
+#[tauri::command(async)]
+pub fn updates_open(app: tauri::AppHandle) -> IpcResult<()> {
+    let url = format!(
+        "https://gr33nops.github.io/Envryn/#installed={}",
+        app.package_info().version
+    );
+
+    #[cfg(target_os = "android")]
+    app.sensitive_clipboard()
+        .open_in_browser(url)
+        .map_err(|_| internal("No browser is available."))?;
+
+    #[cfg(not(target_os = "android"))]
+    envryn_core::platform::open_in_browser(&url)
+        .map_err(|_| internal("No browser is available."))?;
+
+    Ok(())
+}
+
 /// The secret Envryn last put on the clipboard, until it is cleared, with a
 /// number that goes up on every copy.
 #[derive(Default)]

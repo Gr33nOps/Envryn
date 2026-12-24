@@ -165,7 +165,7 @@ Unlock (platform):  DPAPI-recover platform key -> unwrap VMK (platform slot)
                     -> derive subkeys -> build in-memory index
 Lock:               zeroize VMK, subkeys, index -> checkpoint WAL
 Triggers:           idle timeout (implemented) | Windows session lock (implemented --
-                    see section 7) | Android background (not yet) | Ctrl+L | crash
+                    see section 7) | Android background (implemented) | Ctrl+L | crash
 ```
 
 Lock is idempotent and must never fail. A lock path that can error is a lock path that can
@@ -210,11 +210,11 @@ a separate worker process, and an HTTP client. It was removed.
 
 | Concern | Windows | Android |
 |---|---|---|
-| Key storage | **Implemented:** DPAPI (`CryptProtectData`/`CryptUnprotectData`), `platform::windows_impl` | Not yet. Keystore + `setUserAuthenticationRequired` + StrongBox where present, planned |
-| Screen capture | **Implemented:** `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, applied unconditionally at startup | Not yet. `FLAG_SECURE` via a custom Kotlin plugin, planned |
-| Clipboard | **Implemented:** native write + `ExcludeClipboardContentFromMonitorProcessing` tag + Rust-side timed clear, configurable in Settings | Not yet. `ClipDescription.EXTRA_IS_SENSITIVE`, planned |
-| Lock trigger | **Implemented:** system-wide idle poll (`GetLastInputInfo`, every 5s) plus a direct `WTS_SESSION_LOCK` hook (window-procedure subclass via `WTSRegisterSessionNotification` -- see below), both converging on the same lock sequence | Not yet. Lifecycle background trigger, planned |
-| Min version | Windows 10 1809+ | API 26+ (StrongBox 28+) |
+| Key storage | **Implemented:** DPAPI (`CryptProtectData`/`CryptUnprotectData`), `platform::windows_impl` | **Not implemented.** Android unlocks with the master password only. A Keystore key with `setUserAuthenticationRequired` is a possible later addition |
+| Screen capture | **Implemented:** `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, applied unconditionally at startup | **Implemented:** `FLAG_SECURE` on the activity, added to every build by `.dev-tools/patch-android-mdns.mjs`; blocks screenshots, recording and the recent-apps preview |
+| Clipboard | **Implemented:** native write + `ExcludeClipboardContentFromMonitorProcessing` tag + Rust-side timed clear, configurable in Settings | **Implemented:** `crates/envryn-android-clipboard` marks each clip `android.content.extra.IS_SENSITIVE`, with the same Rust-side timed clear |
+| Lock trigger | **Implemented:** system-wide idle poll (`GetLastInputInfo`, every 5s) plus a direct `WTS_SESSION_LOCK` hook (window-procedure subclass via `WTSRegisterSessionNotification` -- see below), both converging on the same lock sequence | **Implemented:** locks when the activity goes to the background (`visibilitychange` in `routes/vault/route.tsx`), plus the idle timeout |
+| Min version | Windows 10 1809+ | Android 10 (API 29) |
 
 **The direct `WTS_SESSION_LOCK` hook, implemented.** `platform::windows_impl::watch_session_lock`
 subclasses the Tauri main window's procedure (`SetWindowLongPtrW(GWLP_WNDPROC, ...)`, forwarding
@@ -294,7 +294,7 @@ unsafe-free.
 exact manual commands this repo's commit history already verified by hand for every phase rather
 than inventing a separate CI-only check -- `cargo fmt --check`, `cargo clippy --workspace
 --all-targets -- -D warnings`, `cargo test --workspace`, `cargo deny check`
-(`EmbarkStudios/cargo-deny-action`), and `cargo audit` on `windows-latest` (deliberately not
+and `cargo audit` on `windows-latest` (deliberately not
 `ubuntu-latest`: most of the sync/hardening work lives behind `#[cfg(windows)]`, and building
 on Linux would silently compile the `stub` fallbacks and test none of it); Semgrep and the
 frontend job (`eslint`, `tsc --noEmit`, `vite build`) run on `ubuntu-latest` instead, since
@@ -302,8 +302,8 @@ neither is platform-specific and both are faster there. A live deny-all-egress f
 remains not run in CI -- a real firewall rule was judged too disruptive to configure against a
 real development machine. What stands in for it: the build contains no HTTP client at all
 (`cargo deny` bans `ureq`/`reqwest`/`hyper`/`curl`, and `.semgrep/network-egress.yml` flags any
-HTTP call in source), so LAN sync is the only code path that opens a socket. The workflow triggers on push/PR to `main`; it has
-not yet been extended to gate merges (no branch protection rule requiring it to pass configured).
+HTTP call in source), so LAN sync is the only code path that opens a socket. The workflow triggers on push and pull request to
+`main`, and `main` is protected: a change merges only after these checks and CodeQL pass.
 
 **Native GUI verification, real as of this pass.** `.dev-tools/webdriver-smoke.mjs` drives the
 actual compiled Tauri window through the W3C WebDriver protocol via `tauri-driver` (wrapping
