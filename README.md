@@ -88,7 +88,7 @@ Choose either installer:
 - `Envryn_<version>_x64-setup.exe` for the usual setup experience
 - `Envryn_<version>_x64_en-US.msi` for Windows Installer deployments
 
-Both install the same application. Windows packages are not code-signed yet, so SmartScreen may show an unknown publisher warning. Verify the file against `CHECKSUMS.txt` before running it.
+Both install the same application. Windows packages are not code-signed yet, so SmartScreen may show an unknown publisher warning. Verify the file against `SHA256SUMS.txt` before running it.
 
 ### Android
 
@@ -104,7 +104,7 @@ On PowerShell:
 Get-FileHash .\Envryn_<version>_x64-setup.exe -Algorithm SHA256
 ```
 
-Compare the result with the matching entry in the release's `CHECKSUMS.txt`. Release downloads also include a CycloneDX software bill of materials.
+Compare the result with the matching entry in the release's `SHA256SUMS.txt`. Release downloads also include a CycloneDX software bill of materials.
 
 ## Update or uninstall
 
@@ -125,7 +125,7 @@ Read [the update policy](docs/UPDATE_POLICY.md) for the reasoning and recovery g
 ### Prerequisites
 
 - Node.js 20 or newer
-- Rust stable
+- Rust 1.89 or newer (stable)
 - Windows with the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
 - Android Studio and the Android SDK for Android builds
 

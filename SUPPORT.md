@@ -25,4 +25,4 @@ Do not open a public issue for a vulnerability. Follow the [security policy](.gi
 
 ## Installation warnings
 
-The current Windows beta is not code-signed, so SmartScreen may show an unknown publisher warning. Android is distributed as an APK from GitHub and may require permission to install unknown apps. Always download from the official Releases page and verify `CHECKSUMS.txt`.
+The current Windows beta is not code-signed, so SmartScreen may show an unknown publisher warning. Android is distributed as an APK from GitHub and may require permission to install unknown apps. Always download from the official Releases page and verify `SHA256SUMS.txt`.

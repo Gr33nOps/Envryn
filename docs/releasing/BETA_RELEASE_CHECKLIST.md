@@ -50,7 +50,7 @@ Use this checklist for every public beta. The detailed commands and rationale li
 - [ ] The Windows MSI builds.
 - [ ] Windows signing status is reported honestly.
 - [ ] A CycloneDX SBOM is generated.
-- [ ] `CHECKSUMS.txt` includes every published binary and the SBOM.
+- [ ] `SHA256SUMS.txt` includes every published binary and the SBOM.
 
 ## Publish
 
