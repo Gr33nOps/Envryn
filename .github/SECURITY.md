@@ -8,7 +8,7 @@ Include the affected version and platform, the smallest reproducible example you
 
 ## Supported versions
 
-Envryn is currently beta software. Security fixes go into the newest release only. Use Check for updates in Settings, or watch releases on GitHub.
+Security fixes go into the newest release only. Use Check for updates in Settings, or watch releases on GitHub.
 
 ## Scope
 

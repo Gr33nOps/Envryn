@@ -28,7 +28,7 @@ The historical [audit report](audits/AUDIT_REPORT.md) and [remediation report](a
 - [Support](../SUPPORT.md)
 - [Security policy](../.github/SECURITY.md)
 - [Release signing](releasing/RELEASE_SIGNING.md)
-- [Beta release checklist](releasing/BETA_RELEASE_CHECKLIST.md)
+- [Release checklist](releasing/RELEASE_CHECKLIST.md)
 - [Clean-VM test checklist](releasing/CLEAN_VM_TEST_CHECKLIST.md)
 - [Security architecture](security/SECURITY_ARCHITECTURE.md)
 - [Security checklist](security/SECURITY_CHECKLIST.md)

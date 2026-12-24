@@ -1,6 +1,6 @@
 # Release process
 
-Envryn releases are built from a clean `main` branch after every required check has passed. Versions are plain numbers such as `0.2.1`.
+Envryn releases are built from a clean `main` branch after every required check has passed. Versions are plain numbers such as `1.0.0`.
 
 ## 1. Choose the version
 
@@ -65,7 +65,7 @@ Do not publish a new signing identity by accident. Android updates must continue
 
 1. Commit the version and release documentation.
 2. Push `main` and wait for all checks.
-3. Create a signed annotated tag such as `git tag -s v0.2.1 -m "Envryn 0.2.1"` at the verified commit.
+3. Create a signed annotated tag such as `git tag -s v1.0.0 -m "Envryn 1.0.0"` at the verified commit.
 4. Create a GitHub release from the prepared notes. The website updates itself when it is published.
 5. Upload every artifact and checksum.
 6. Confirm the release workflow generated GitHub artifact attestations for the Windows installers and checksum manifest.

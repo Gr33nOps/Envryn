@@ -1,13 +1,13 @@
-# Envryn beta release checklist
+# Envryn release checklist
 
-Use this checklist for every public beta. The detailed commands and rationale live in the [release process](../RELEASE_PROCESS.md).
+Use this checklist for every public release. The detailed commands and rationale live in the [release process](../RELEASE_PROCESS.md).
 
 ## Release identity
 
 - [ ] `Cargo.toml` contains the intended numeric application version.
 - [ ] `src-tauri/tauri.conf.json` contains the same version.
 - [ ] Envryn workspace packages in `Cargo.lock` contain the same version.
-- [ ] `CHANGELOG.md` and the release notes contain the matching beta version.
+- [ ] `CHANGELOG.md` and the release notes contain the matching version.
 - [ ] The tag does not already exist locally or on GitHub.
 
 ## Documentation
@@ -69,7 +69,7 @@ Stop or withdraw the release if:
 
 - A release check fails or is missing.
 - A package has the wrong version, identity, or checksum.
-- An installer cannot upgrade the previous beta without losing access to the vault.
+- An installer cannot upgrade the previous release without losing access to the vault.
 - Pairing, sync, lock, unlock, backup, or restore fails in a supported flow.
 - A new high-impact security or privacy finding appears.
 

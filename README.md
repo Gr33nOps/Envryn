@@ -10,10 +10,10 @@ Keep API keys, tokens, database credentials, SSH keys, and secure notes encrypte
 
 [![CI](https://github.com/Gr33nOps/Envryn/actions/workflows/ci.yml/badge.svg)](https://github.com/Gr33nOps/Envryn/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Gr33nOps/Envryn/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/Gr33nOps/Envryn/security/code-scanning)
-[![Latest release](https://img.shields.io/github/v/release/Gr33nOps/Envryn?include_prereleases&label=release&color=16b364)](https://github.com/Gr33nOps/Envryn/releases)
+[![Latest release](https://img.shields.io/github/v/release/Gr33nOps/Envryn?label=release&color=16b364)](https://github.com/Gr33nOps/Envryn/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-supported-0a84ff)](#install)
-[![Android](https://img.shields.io/badge/Android-beta-3ddc84)](#install)
+[![Android](https://img.shields.io/badge/Android-supported-3ddc84)](#install)
 
 [Website](https://gr33nops.github.io/Envryn/) · [Download](https://gr33nops.github.io/Envryn/#download) · [Security](.github/SECURITY.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Support the project](https://ko-fi.com/zain021xd)
 
@@ -47,7 +47,7 @@ The gallery uses fabricated metadata created by the repeatable screenshot test. 
 - **There is no account.** Envryn does not need an email address, subscription, or hosted control plane.
 - **Security decisions live in Rust.** The interface never gets to bypass vault policy.
 - **Nothing phones home.** Envryn makes no HTTP requests at all. Its only network traffic is sync with devices you paired yourself.
-- **The limits are documented.** Envryn is beta software and has not received an independent third-party audit.
+- **The limits are documented.** Envryn has not received an independent third-party audit, and its [threat model](docs/THREAT_MODEL.md) says what it does not protect against.
 
 ## What it can do
 
@@ -182,7 +182,7 @@ Read [the architecture guide](docs/ARCHITECTURE.md) for data flows and design de
 
 ## Project status
 
-Envryn is in beta. The core vault, backup, sync protocol, Windows app, and Android app are functional and tested. Important limitations remain:
+Envryn 1.0 is the first stable release, for Windows and Android. Know these limits before you rely on it:
 
 - Windows installers do not have a trusted publisher signature yet.
 - Android has less physical-device coverage than Windows, and unlocks with the master password only.

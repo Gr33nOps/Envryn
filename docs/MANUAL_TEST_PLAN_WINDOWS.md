@@ -1,6 +1,6 @@
 # Envryn Windows Manual Test Plan
 
-This plan covers the installed Envryn desktop application on Windows. It is designed for release testing and beta testing. Mobile testing is intentionally out of scope.
+This plan covers the installed Envryn desktop application on Windows. It is designed for release testing. Mobile testing is intentionally out of scope.
 
 ## How to use this plan
 
