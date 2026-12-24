@@ -1,15 +1,19 @@
 import * as React from "react";
 import { Check, CircleAlert, RefreshCw, TriangleAlert } from "lucide-react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import * as ipc from "@/lib/ipc";
 import { syncResultMessage } from "@/lib/auto-sync";
-import { useDevices } from "@/lib/use-vault";
-import { Button, DetailRow, Panel, StatusLabel } from "@/components/envryn/ui";
+import { useConflicts, useDevices } from "@/lib/use-vault";
+import { Button, ConfirmDialog, DetailRow, Panel, StatusLabel } from "@/components/envryn/ui";
 
 export const Route = createFileRoute("/vault/sync")({ component: Sync });
 
 type Outcome = "ok" | "failed";
+
+/** Pause between looks at the network while this page is open. */
+const BROWSE_PAUSE_MS = 4_000;
 
 function deviceStatusText(outcome: Outcome | undefined, online: boolean, lastSync: string): string {
   if (outcome === "ok") return "Synced just now";
@@ -23,8 +27,8 @@ function DeviceStatusLabel({
   syncing,
   online,
 }: Readonly<{ outcome: Outcome | undefined; syncing: boolean; online: boolean }>) {
-  if (outcome === "failed") return <StatusLabel tone="danger">Failed</StatusLabel>;
   if (syncing) return <StatusLabel tone="syncing">Syncing</StatusLabel>;
+  if (outcome === "failed") return <StatusLabel tone="danger">Failed</StatusLabel>;
   if (online) return <StatusLabel tone="success">Online</StatusLabel>;
   return <StatusLabel tone="neutral">Offline</StatusLabel>;
 }
@@ -36,29 +40,20 @@ function Sync() {
   const [peers, setPeers] = React.useState<ipc.DiscoveredPeer[]>([]);
   const [outcomes, setOutcomes] = React.useState<Record<string, Outcome>>({});
   const [lastSyncAt, setLastSyncAt] = React.useState<Date | null>(null);
-  const [conflicts, setConflicts] = React.useState<ipc.ConflictSummary[]>([]);
-  const [resolving, setResolving] = React.useState<string | null>(null);
-
-  const refreshConflicts = React.useCallback(async () => {
-    if (!ipc.isTauri()) return;
-    try {
-      setConflicts(await ipc.conflictListAll());
-    } catch {
-      // Non-fatal: the sync/device list above is the primary content of
-      // this page even if conflicts can't be loaded for some reason.
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void refreshConflicts();
-  }, [refreshConflicts]);
+  const client = useQueryClient();
+  const conflicts = useConflicts().data ?? [];
+  const [resolving, setResolving] = React.useState<{
+    id: string;
+    action: "keep" | "discard";
+  } | null>(null);
+  const [discarding, setDiscarding] = React.useState<ipc.ConflictSummary | null>(null);
 
   async function recover(conflictId: string) {
-    setResolving(conflictId);
+    setResolving({ id: conflictId, action: "keep" });
     try {
       await ipc.conflictRecover(conflictId);
       toast("Kept as a new, separate secret.");
-      await refreshConflicts();
+      await client.invalidateQueries();
     } catch (err) {
       toast(err instanceof ipc.IpcError ? err.message : "Could not recover this conflict.");
     } finally {
@@ -67,11 +62,11 @@ function Sync() {
   }
 
   async function discard(conflictId: string) {
-    setResolving(conflictId);
+    setResolving({ id: conflictId, action: "discard" });
     try {
       await ipc.conflictDiscard(conflictId);
       toast("Discarded.");
-      await refreshConflicts();
+      await client.invalidateQueries({ queryKey: ["conflicts"] });
     } catch (err) {
       toast(err instanceof ipc.IpcError ? err.message : "Could not discard this conflict.");
     } finally {
@@ -91,15 +86,20 @@ function Sync() {
     }
   }, []);
 
-  // Keep the "Online / Offline" indicator live: re-browse the LAN on a short
-  // interval while this page is open, so a paired device that comes online (or
-  // drops off) is reflected without the user having to press Sync first. The
-  // browse itself is bounded (DISCOVERY_BROWSE_TIMEOUT on the Rust side), so
-  // the interval is spaced to not overlap its own previous run.
+  // Keep "Online" and "Offline" live while this page is open. Each look waits
+  // for the one before it, and none run while the window is hidden.
   React.useEffect(() => {
-    void refreshPeers();
-    const id = window.setInterval(() => void refreshPeers(), 6000);
-    return () => window.clearInterval(id);
+    let timer: number | undefined;
+    let stopped = false;
+    const look = async () => {
+      if (!document.hidden) await refreshPeers();
+      if (!stopped) timer = window.setTimeout(() => void look(), BROWSE_PAUSE_MS);
+    };
+    void look();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
   }, [refreshPeers]);
 
   function peerFor(deviceId: string) {
@@ -114,6 +114,7 @@ function Sync() {
       let totalReceived = 0;
       let totalSent = 0;
       let totalConflicts = 0;
+      let totalSkipped = 0;
       let attempted = 0;
 
       for (const device of devices) {
@@ -126,22 +127,34 @@ function Sync() {
           totalReceived += summary.records_applied;
           totalSent += summary.records_sent;
           totalConflicts += summary.conflicts;
+          totalSkipped += summary.records_skipped;
         } catch {
           results[device.id] = "failed";
         }
       }
 
       setOutcomes(results);
-      setLastSyncAt(new Date());
-      await refreshConflicts();
+      const succeeded = Object.values(results).filter((result) => result === "ok").length;
+      if (succeeded > 0) {
+        setLastSyncAt(new Date());
+        await client.invalidateQueries();
+      }
       if (attempted === 0) {
         toast("No trusted devices found on this network");
+      } else if (succeeded === 0) {
+        toast("Sync could not complete");
       } else if (totalConflicts > 0) {
         toast(
-          `Sync complete — ${totalConflicts} conflicting edit${totalConflicts === 1 ? "" : "s"} found. Review below.`,
+          `Sync complete. ${totalConflicts} conflicting edit${totalConflicts === 1 ? "" : "s"} found. Review below.`,
         );
       } else {
         toast(syncResultMessage(totalSent, totalReceived));
+      }
+      if (totalSkipped > 0) {
+        toast(`${totalSkipped} secret${totalSkipped === 1 ? "" : "s"} skipped`, {
+          description:
+            "They come from a newer version of Envryn. Update this device, then sync again.",
+        });
       }
     } catch (err) {
       toast(err instanceof ipc.IpcError ? err.message : "Sync could not complete.");
@@ -150,7 +163,9 @@ function Sync() {
     }
   }
 
-  const anyFailed = Object.values(outcomes).includes("failed");
+  const results = Object.values(outcomes);
+  const anyFailed = results.includes("failed");
+  const onlineCount = devices.filter((device) => peerFor(device.deviceId)).length;
 
   return (
     <div className="min-h-full bg-background">
@@ -173,7 +188,7 @@ function Sync() {
 
         <Panel className="mb-4 p-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <DetailRow label="What is synced" value="Encrypted secret values" />
+            <DetailRow label="What is synced" value="Secrets and projects, encrypted" />
             <DetailRow
               label="Last sync this session"
               value={lastSyncAt ? lastSyncAt.toLocaleTimeString() : "Not yet"}
@@ -184,8 +199,7 @@ function Sync() {
         <div className="mb-3 flex items-center justify-between">
           <span className="text-[12.5px] font-medium">Trusted devices</span>
           <span className="text-[11px] text-subtle-foreground">
-            {devices.length} device{devices.length === 1 ? "" : "s"} · {peers.length} seen on this
-            network
+            {devices.length} device{devices.length === 1 ? "" : "s"} · {onlineCount} on this network
           </span>
         </div>
 
@@ -214,7 +228,11 @@ function Sync() {
             })
           ) : (
             <div className="px-4 py-8 text-center text-[12px] text-subtle-foreground">
-              No trusted devices yet. Pair one from the Devices page.
+              No trusted devices yet.{" "}
+              <Link to="/vault/devices" className="text-primary underline underline-offset-2">
+                Pair a device
+              </Link>{" "}
+              to start syncing.
             </div>
           )}
         </Panel>
@@ -235,12 +253,12 @@ function Sync() {
               {conflicts.map((c) => (
                 <div
                   key={c.conflict_id}
-                  className="flex items-center gap-3 border-b border-border/60 px-4 py-3.5 last:border-0"
+                  className="flex flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3.5 last:border-0"
                 >
                   <span className="inline-flex size-8 items-center justify-center rounded-md border border-warning/40 bg-warning/10 text-warning">
                     <TriangleAlert className="size-3.5" />
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[180px] flex-1">
                     <p className="text-[12.5px] font-medium">{c.record.name}</p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       An older edit to this secret, replaced by a newer one from another device.
@@ -249,15 +267,17 @@ function Sync() {
                   <Button
                     size="sm"
                     variant="danger"
-                    loading={resolving === c.conflict_id}
-                    onClick={() => void discard(c.conflict_id)}
+                    loading={resolving?.id === c.conflict_id && resolving.action === "discard"}
+                    disabled={resolving !== null}
+                    onClick={() => setDiscarding(c)}
                   >
                     Discard
                   </Button>
                   <Button
                     size="sm"
                     variant="primary"
-                    loading={resolving === c.conflict_id}
+                    loading={resolving?.id === c.conflict_id && resolving.action === "keep"}
+                    disabled={resolving !== null}
                     onClick={() => void recover(c.conflict_id)}
                   >
                     Keep as new secret
@@ -268,14 +288,17 @@ function Sync() {
           </>
         )}
 
-        {lastSyncAt && !anyFailed && !syncing && (
-          <p className="mt-3 flex items-center gap-1.5 text-[12px] text-success">
+        {results.includes("ok") && !anyFailed && !syncing && (
+          <p role="status" className="mt-3 flex items-center gap-1.5 text-[12px] text-success">
             <Check className="size-3.5" />
             Everything is up to date.
           </p>
         )}
         {anyFailed && !syncing && (
-          <div className="mt-3 rounded-md border border-destructive/35 bg-destructive-muted px-3 py-3">
+          <div
+            role="alert"
+            className="mt-3 rounded-md border border-destructive/35 bg-destructive-muted px-3 py-3"
+          >
             <p className="flex items-center gap-1.5 text-[12.5px] text-destructive">
               <CircleAlert className="size-3.5" />
               Sync could not complete for one or more devices.
@@ -290,6 +313,15 @@ function Sync() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={discarding !== null}
+        onOpenChange={(open) => !open && setDiscarding(null)}
+        title={`Discard the older edit of ${discarding?.record.name ?? "this secret"}?`}
+        body="The value in that edit will be gone for good. The newer edit stays as it is."
+        confirmLabel="Discard edit"
+        onConfirm={() => discarding && void discard(discarding.conflict_id)}
+      />
     </div>
   );
 }

@@ -11,7 +11,7 @@ describe("PasswordStrengthMeter", () => {
   it("labels a weak password and includes a useful suggestion", () => {
     render(<PasswordStrengthMeter password="password" />);
     expect(screen.getByRole("img", { name: /Estimated password strength:/ })).toBeInTheDocument();
-    expect(screen.getByText(/--/)).toBeInTheDocument();
+    expect(screen.getByText(/Choose something unique/)).toBeInTheDocument();
   });
 
   it("renders a strong password without requiring a suggestion", () => {

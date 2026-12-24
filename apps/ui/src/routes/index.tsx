@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, KeyRound, Link2, ShieldCheck } from "lucide-react";
-import { Button, Field, IconButton, Input } from "@/components/envryn/ui";
+import { Button, Field, FormError, IconButton, Input } from "@/components/envryn/ui";
 import { LogoMark } from "@/components/envryn/Logo";
 import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
 import {
@@ -17,6 +17,7 @@ import {
   type PairingFailed,
   type PairingSasReady,
 } from "@/lib/ipc";
+import { joinDetailsError } from "@/lib/pairing";
 
 export const Route = createFileRoute("/")({
   component: Unlock,
@@ -31,11 +32,13 @@ export const Route = createFileRoute("/")({
  */
 type Mode = "loading" | "unlock" | "create" | "join";
 
+const MIN_PASSWORD = 8;
+
 /** The join-existing-vault flow, extracted so `Unlock` doesn't carry its state and control flow. */
 function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
   const navigate = useNavigate();
   const [joinStage, setJoinStage] = React.useState<
-    "form" | "connecting" | "confirming" | "joining" | "error"
+    "form" | "connecting" | "confirming" | "joining"
   >("form");
   const [joinAddress, setJoinAddress] = React.useState("");
   const [joinPort, setJoinPort] = React.useState("");
@@ -45,43 +48,74 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
   const [joinSas, setJoinSas] = React.useState<PairingSasReady | null>(null);
   const [joinError, setJoinError] = React.useState<string | null>(null);
   const joinUnlistenRef = React.useRef<(() => void) | null>(null);
+  /** Goes up with every start and stop, so a slow start can tell it is out of date. */
+  const attempt = React.useRef(0);
+  const running = React.useRef(false);
 
-  React.useEffect(() => () => joinUnlistenRef.current?.(), []);
+  /** Stop listening, and tell the core to drop the connection if there is one. */
+  const stop = React.useCallback(() => {
+    attempt.current += 1;
+    joinUnlistenRef.current?.();
+    joinUnlistenRef.current = null;
+    if (running.current) void pairingCancel().catch(() => undefined);
+    running.current = false;
+  }, []);
+
+  React.useEffect(() => stop, [stop]);
+
+  /** A failed session cannot be resumed, so go back to where a new one starts. */
+  function failJoin(message: string) {
+    stop();
+    setJoinSas(null);
+    setJoinPassword("");
+    setJoinConfirmPassword("");
+    setJoinCode("");
+    setJoinError(message);
+    setJoinStage("form");
+  }
 
   async function startJoin(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const port = Number.parseInt(joinPort, 10);
-    if (!joinAddress.trim() || Number.isNaN(port)) {
-      setJoinError("Enter the address and port shown on the other device.");
-      setJoinStage("error");
-      return;
-    }
+    if (joinStage !== "form") return;
+    const problem = joinDetailsError(joinAddress, joinPort, joinCode);
+    setJoinError(problem);
+    if (problem) return;
+
+    stop();
+    const current = attempt.current;
     setJoinStage("connecting");
-    setJoinError(null);
     try {
-      joinUnlistenRef.current = await listenPairingEvents({
+      const unlisten = await listenPairingEvents({
         onSasReady: (event: PairingSasReady) => {
           setJoinSas(event);
           setJoinStage("confirming");
         },
         onFailed: (event: PairingFailed) => {
-          setJoinError(event.message);
-          setJoinStage("error");
+          running.current = false;
+          failJoin(event.message);
         },
         onComplete: () => {
+          running.current = false;
           void navigate({ to: "/vault" });
         },
       });
-      await pairingJoinStart(joinAddress.trim(), port, joinCode.trim() || null);
+      if (attempt.current !== current) {
+        unlisten();
+        return;
+      }
+      joinUnlistenRef.current = unlisten;
+      running.current = true;
+      await pairingJoinStart(joinAddress.trim(), Number(joinPort), joinCode.replace(/\s/g, ""));
     } catch (err) {
-      setJoinError(err instanceof IpcError ? err.message : "Could not reach that device.");
-      setJoinStage("error");
+      if (attempt.current !== current) return;
+      failJoin(err instanceof IpcError ? err.message : "Could not reach that device.");
     }
   }
 
-  async function confirmJoin() {
-    if (joinPassword.length < 8) {
-      setJoinError("Choose a master password of at least 8 characters.");
+  async function confirmJoin(event: React.SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (joinPassword.length < MIN_PASSWORD) {
+      setJoinError(`Choose a master password of at least ${MIN_PASSWORD} characters.`);
       return;
     }
     if (joinPassword !== joinConfirmPassword) {
@@ -95,14 +129,12 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
       // Outcome arrives as pairing://complete (navigates away above) or
       // pairing://failed (handled by the listener already registered).
     } catch (err) {
-      setJoinError(err instanceof IpcError ? err.message : "Could not complete pairing.");
-      setJoinStage("error");
+      failJoin(err instanceof IpcError ? err.message : "Could not complete pairing.");
     }
   }
 
   function cancelJoin() {
-    void pairingCancel();
-    joinUnlistenRef.current?.();
+    stop();
     onCancel();
   }
 
@@ -130,34 +162,35 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
             </span>
             <div>
               <p className="text-[13px] font-medium">
-                {confirmingOrJoining
-                  ? "Confirm and choose a password"
-                  : "Connect to the other device"}
+                {confirmingOrJoining ? "Is this your device?" : "Find your other device"}
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
                 {confirmingOrJoining
-                  ? "Check that this code matches the one shown on the other device, then choose a master password for this device."
-                  : "Open Devices → Pair a device on the other machine, then enter what it shows here."}
+                  ? "Continue only if the other device shows this same code. Then choose a master password for this one."
+                  : "Open Envryn there, go to Trusted devices, choose Pair a device, and enter what it shows."}
               </p>
             </div>
           </div>
 
           {confirmingOrJoining ? (
-            <div className="mt-5 space-y-3">
+            <form onSubmit={(event) => void confirmJoin(event)} className="mt-5 space-y-3">
               <div className="rounded-md border border-border bg-background px-3 py-3 text-center">
-                <div className="text-[10.5px] uppercase tracking-[0.08em] text-subtle-foreground">
+                <div className="text-[11px] uppercase tracking-[0.08em] text-subtle-foreground">
                   Verification code
                 </div>
-                <div className="mt-0.5 font-mono text-[16px] tracking-[0.2em]">
+                <div className="mt-1 font-mono text-[24px] tracking-[0.2em]">
                   {joinSas?.sas ?? "······"}
                 </div>
                 {joinSas?.peer_fingerprint_display ? (
-                  <div className="mt-1 truncate font-mono text-[10.5px] text-muted-foreground">
+                  <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
                     {joinSas.peer_fingerprint_display}
                   </div>
                 ) : null}
               </div>
-              <Field label="New master password for this device">
+              <Field
+                label="New master password for this device"
+                hint={`At least ${MIN_PASSWORD} characters.`}
+              >
                 <Input
                   type="password"
                   autoFocus
@@ -179,27 +212,26 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
                   }}
                 />
               </Field>
-              {joinError && <p className="text-[12px] text-destructive">{joinError}</p>}
+              <FormError>{joinError}</FormError>
               <Button
-                type="button"
+                type="submit"
                 variant="primary"
                 size="block"
                 loading={joinStage === "joining"}
                 disabled={joinPassword.length === 0}
-                onClick={() => void confirmJoin()}
               >
                 Trust device &amp; join vault
               </Button>
               <Button type="button" size="block" onClick={cancelJoin}>
                 Cancel
               </Button>
-            </div>
+            </form>
           ) : (
             <form onSubmit={(event) => void startJoin(event)} className="mt-5 space-y-2.5">
               <Field label="Address">
                 <Input
                   autoFocus
-                  placeholder="LAN address shown on the other device"
+                  placeholder="e.g. 192.168.1.20"
                   value={joinAddress}
                   onChange={(event) => setJoinAddress(event.target.value)}
                 />
@@ -216,11 +248,13 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
                 <Input
                   placeholder="6-digit code"
                   inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={9}
                   value={joinCode}
                   onChange={(event) => setJoinCode(event.target.value)}
                 />
               </Field>
-              {joinError && <p className="text-[12px] text-destructive">{joinError}</p>}
+              <FormError>{joinError}</FormError>
               <Button
                 type="submit"
                 variant="primary"
@@ -301,6 +335,10 @@ function Unlock() {
     event.preventDefault();
     setError(null);
 
+    if (mode === "create" && value.length < MIN_PASSWORD) {
+      setError(`Your master password must be at least ${MIN_PASSWORD} characters.`);
+      return;
+    }
     if (mode === "create" && value !== confirm) {
       setError("Those passwords do not match.");
       return;
@@ -326,6 +364,19 @@ function Unlock() {
 
   const creating = mode === "create";
 
+  // Which screen this is takes a moment to find out. Showing one of them
+  // meanwhile would flash the wrong instructions.
+  if (mode === "loading") {
+    return (
+      <main className="unlock-page flex min-h-full items-center justify-center bg-background">
+        <span role="status" className="flex items-center gap-3">
+          <LogoMark size={34} />
+          <span className="sr-only">Starting Envryn...</span>
+        </span>
+      </main>
+    );
+  }
+
   if (mode === "join") {
     return <JoinVaultView onCancel={() => setMode("create")} />;
   }
@@ -340,7 +391,7 @@ function Unlock() {
               {creating ? "Set up Envryn" : "Unlock Envryn"}
             </h1>
             <p className="mt-0.5 text-[12px] text-muted-foreground">
-              Your private vault on this PC
+              Your private vault on this device
             </p>
           </div>
         </div>
@@ -356,8 +407,8 @@ function Unlock() {
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
                 {creating
-                  ? "This is the only way into your vault. Envryn cannot reset it for you, because it never leaves this computer."
-                  : "This opens the secrets stored in your vault. The password is only used on this computer."}
+                  ? "Use at least 8 characters. Envryn cannot reset this password, so keep it somewhere safe."
+                  : "This opens the secrets stored in your vault. The password never leaves this device."}
               </p>
             </div>
           </div>
@@ -371,7 +422,6 @@ function Unlock() {
                 placeholder="Master password"
                 className="h-9 pr-9"
                 invalid={Boolean(error)}
-                disabled={mode === "loading"}
                 value={value}
                 onChange={(event) => {
                   setValue(event.target.value);
@@ -404,14 +454,14 @@ function Unlock() {
               />
             )}
 
-            {error && <p className="text-[12px] text-destructive">{error}</p>}
+            <FormError>{error}</FormError>
 
             <Button
               type="submit"
               variant="primary"
               size="block"
               loading={loading}
-              disabled={mode === "loading" || value.length === 0}
+              disabled={value.length === 0}
             >
               {creating ? "Create vault" : "Unlock vault"}
             </Button>
@@ -439,7 +489,10 @@ function Unlock() {
 
         <div className="mt-4 flex items-start gap-2.5 px-1 text-[12px] leading-relaxed text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
-          <p>Secrets stay on this computer. Nothing is sent to an online account.</p>
+          <p>
+            Secrets are stored on this device and shared only with devices you pair. There is no
+            online account.
+          </p>
         </div>
       </form>
     </main>

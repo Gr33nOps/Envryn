@@ -1,6 +1,9 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import {
-  payloadToDisplay,
+  expiryInfo,
+  fieldsLostByChangingType,
+  payloadFields,
+  payloadToCopy,
   tauriVaultRepository,
   toUiEnvironment,
   KIND_TO_TYPE,
@@ -36,20 +39,20 @@ beforeEach(() => {
   trustedDeviceList.mockReset();
 });
 
-// --- payloadToDisplay: pure, exported, one real credential shape at a time --
+// --- payloadToCopy: pure, exported, one real credential shape at a time --
 
-describe("payloadToDisplay", () => {
+describe("payloadToCopy", () => {
   it("shows the raw value for ApiKey, Token, and EnvVar", () => {
-    expect(payloadToDisplay({ kind: "ApiKey", value: "sk-live-abc" })).toBe("sk-live-abc");
-    expect(payloadToDisplay({ kind: "Token", value: "ghp_abc" })).toBe("ghp_abc");
-    expect(payloadToDisplay({ kind: "EnvVar", key: "DATABASE_URL", value: "abc" })).toBe("abc");
+    expect(payloadToCopy({ kind: "ApiKey", value: "sk-live-abc" })).toBe("sk-live-abc");
+    expect(payloadToCopy({ kind: "Token", value: "ghp_abc" })).toBe("ghp_abc");
+    expect(payloadToCopy({ kind: "EnvVar", key: "DATABASE_URL", value: "abc" })).toBe("abc");
   });
 
   it("shows the note body for Note", () => {
-    expect(payloadToDisplay({ kind: "Note", body: "call mom" })).toBe("call mom");
+    expect(payloadToCopy({ kind: "Note", body: "call mom" })).toBe("call mom");
   });
 
-  it("composes a connection string for Database", () => {
+  it("copies the password for Database", () => {
     const payload: SecretPayload = {
       kind: "Database",
       host: "db.example.com",
@@ -58,7 +61,25 @@ describe("payloadToDisplay", () => {
       username: "admin",
       password: "hunter2",
     };
-    expect(payloadToDisplay(payload)).toBe("admin@db.example.com:5432/prod");
+    expect(payloadToCopy(payload)).toBe("hunter2");
+    expect(payloadFields(payload)).toEqual([
+      { label: "Password", value: "hunter2" },
+      { label: "Connection", value: "admin@db.example.com:5432/prod" },
+    ]);
+  });
+
+  it("shows an imported connection URL whole", () => {
+    const url = "postgres://user:pass@host/db?sslmode=require";
+    const payload: SecretPayload = {
+      kind: "Database",
+      host: "",
+      port: 5432,
+      database: "",
+      username: "",
+      password: url,
+    };
+    expect(payloadToCopy(payload)).toBe(url);
+    expect(payloadFields(payload)).toEqual([{ label: "Value", value: url }]);
   });
 
   it("shows the private key for Ssh", () => {
@@ -69,15 +90,15 @@ describe("payloadToDisplay", () => {
       host: null,
       username: null,
     };
-    expect(payloadToDisplay(payload)).toBe("-----BEGIN KEY-----");
+    expect(payloadToCopy(payload)).toBe("-----BEGIN KEY-----");
   });
 
   it("shows the client secret for OAuth", () => {
-    expect(payloadToDisplay({ kind: "OAuth", client_id: "id", client_secret: "shh" })).toBe("shh");
+    expect(payloadToCopy({ kind: "OAuth", client_id: "id", client_secret: "shh" })).toBe("shh");
   });
 
   it("shows the signing secret for Webhook", () => {
-    expect(payloadToDisplay({ kind: "Webhook", endpoint: "https://x", secret: "whsec_abc" })).toBe(
+    expect(payloadToCopy({ kind: "Webhook", endpoint: "https://x", secret: "whsec_abc" })).toBe(
       "whsec_abc",
     );
   });
@@ -90,7 +111,62 @@ describe("payloadToDisplay", () => {
         { label: "Port", value: "22" },
       ],
     };
-    expect(payloadToDisplay(payload)).toBe("Host: 1.2.3.4\nPort: 22");
+    expect(payloadToCopy(payload)).toBe("Host: 1.2.3.4\nPort: 22");
+  });
+});
+
+describe("payloadFields", () => {
+  it("shows every stored part and leaves out empty ones", () => {
+    expect(
+      payloadFields({
+        kind: "Ssh",
+        private_key: "key",
+        passphrase: "open sesame",
+        host: null,
+        username: "deploy",
+      }),
+    ).toEqual([
+      { label: "Private key", value: "key" },
+      { label: "Username", value: "deploy" },
+      { label: "Passphrase", value: "open sesame" },
+    ]);
+  });
+});
+
+describe("fieldsLostByChangingType", () => {
+  const ssh: SecretPayload = {
+    kind: "Ssh",
+    private_key: "key",
+    passphrase: "p",
+    host: "h",
+    username: null,
+  };
+  it("names filled-in fields the new type has no place for", () => {
+    expect(fieldsLostByChangingType(ssh, "Database")).toEqual(["Passphrase"]);
+    expect(fieldsLostByChangingType(ssh, "Token")).toEqual(["Host", "Passphrase"]);
+  });
+  it("loses nothing when the type stays or becomes Custom", () => {
+    expect(fieldsLostByChangingType(ssh, "SSH")).toEqual([]);
+    expect(fieldsLostByChangingType(ssh, "Custom")).toEqual([]);
+  });
+});
+
+describe("expiryInfo", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 15, 9, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("counts calendar days, not blocks of 24 hours", () => {
+    expect(expiryInfo(new Date(2026, 5, 15, 23, 59).getTime())?.days).toBe(0);
+    expect(expiryInfo(new Date(2026, 5, 16, 0, 1).getTime())?.days).toBe(1);
+  });
+  it("is expired from the moment it passes", () => {
+    expect(expiryInfo(new Date(2026, 5, 15, 8, 59).getTime())?.tone).toBe("expired");
+  });
+  it("is null when there is no expiry", () => {
+    expect(expiryInfo(null)).toBeNull();
   });
 });
 

@@ -59,6 +59,7 @@
 // assuming a code change here is needed.
 
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,7 +248,7 @@ async function main() {
     const passwordInputs = await findAllByCss(sessionId, 'input[type="password"]');
     if (passwordInputs.length < 2)
       throw new Error(`expected 2 password fields, found ${passwordInputs.length}`);
-    const password = "demo-screenshot-not-a-real-vault-Password9!";
+    const password = randomBytes(24).toString("base64url");
     await sendKeys(sessionId, passwordInputs[0], password);
     await dispatchReactInputEvent(sessionId, passwordInputs[0]);
     await sendKeys(sessionId, passwordInputs[1], password);

@@ -21,6 +21,9 @@ import { Wordmark } from "./Logo";
  * Outside Tauri (`npm run dev` in a plain browser) there is no real window
  * to control, so every handler below is a no-op guarded by `ipc.isTauri()`
  * -- matching the same guard other Tauri-only features use elsewhere.
+ *
+ * Tauri itself maximizes on a double-click in a drag region. A handler for it
+ * here would run as well, and the second toggle would undo the first.
  */
 export function TitleBar() {
   const [maximized, setMaximized] = React.useState(false);
@@ -61,10 +64,9 @@ export function TitleBar() {
   return (
     <div
       data-tauri-drag-region
-      onDoubleClick={() => void withWindow((win) => win.toggleMaximize())}
       className="desktop-titlebar flex h-8 shrink-0 select-none items-center justify-between border-b border-border bg-surface"
     >
-      <div className="flex h-full shrink-0 items-center pl-3">
+      <div data-tauri-drag-region="deep" className="flex h-full shrink-0 items-center pl-3">
         <Wordmark size={17} />
       </div>
       <div data-tauri-drag-region className="h-full flex-1" />

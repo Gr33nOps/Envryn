@@ -9,7 +9,7 @@ pub mod hlc;
 pub mod schema;
 pub mod version_vector;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::crypto::fingerprint::Fingerprint;
 use crate::error::{Error, Result};
@@ -147,6 +147,23 @@ impl Store {
         Ok(Self { conn })
     }
 
+    /// Run `f` inside one write transaction: either everything it writes is
+    /// committed, or none of it is.
+    ///
+    /// The transaction takes the write lock up front (`IMMEDIATE`). A deferred
+    /// one that reads first and writes later fails outright, without waiting,
+    /// if a second connection (a sync session) committed in between.
+    ///
+    /// Not reentrant: SQLite has no nested transactions, so `f` must not call
+    /// another method that opens its own.
+    pub fn atomically<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        // Dropping `tx` on the error path rolls back.
+        let out = f(self)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
     // --- vault_meta ---------------------------------------------------------
 
     pub fn get_meta(&self, key: &str) -> Result<Option<Vec<u8>>> {
@@ -167,6 +184,20 @@ impl Store {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// Write several entries as one unit.
+    ///
+    /// The salt, the KDF parameters and the wrapped key only work as a set. If
+    /// a crash could land between two of those writes, the vault would no
+    /// longer open with the old password or the new one.
+    pub fn set_meta_all(&self, entries: &[(&str, &[u8])]) -> Result<()> {
+        self.atomically(|store| {
+            for (key, value) in entries {
+                store.set_meta(key, value)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn delete_meta(&self, key: &str) -> Result<()> {
@@ -290,6 +321,53 @@ impl Store {
         Ok(out)
     }
 
+    /// As [`Store::list`], but a row whose own columns are damaged is counted
+    /// rather than failing the whole read. A storage-level error (the database
+    /// itself is unreadable) is still an error.
+    pub fn list_readable(&self) -> Result<(Vec<StoredRecord>, usize)> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, record_version, sealed, fingerprint, created_ms, updated_ms,
+                    hlc_counter, hlc_device, deleted, version_vector
+               FROM secrets WHERE deleted = 0 ORDER BY updated_ms DESC",
+        )?;
+        let rows = stmt.query_map([], row_to_record)?;
+
+        let mut out = Vec::new();
+        let mut damaged = 0;
+        for row in rows {
+            match row? {
+                Ok(record) => out.push(record),
+                Err(_) => damaged += 1,
+            }
+        }
+        Ok((out, damaged))
+    }
+
+    /// The newest clock stored in this vault, from any device.
+    ///
+    /// Local writes must tick from here, not from zero. Otherwise a computer
+    /// whose clock runs behind a peer's would stamp an edit as *older* than
+    /// the value it was made on top of, and lose the next conflict because of
+    /// it.
+    pub fn latest_hlc(&self) -> Result<Hlc> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT updated_ms, hlc_counter, hlc_device FROM secrets
+                  ORDER BY updated_ms DESC, hlc_counter DESC LIMIT 1",
+                [],
+                |r| {
+                    Ok(Hlc {
+                        wall_ms: r.get(0)?,
+                        counter: r.get(1)?,
+                        device_id: r.get::<_, String>(2)?.parse().unwrap_or(0),
+                    })
+                },
+            )
+            .optional()?
+            .unwrap_or(Hlc::ZERO))
+    }
+
     /// Every record's id, HLC, and tombstone state -- deleted rows included,
     /// since sync must propagate deletions, not only live records
     /// (INV-110). Never the ciphertext: a manifest is what the two sides
@@ -341,7 +419,21 @@ impl Store {
     ///   row, and the loser is preserved in `record_conflicts` rather than
     ///   silently discarded -- the whole reason this type exists instead of
     ///   the plain scalar-only comparison this function used to make.
+    ///
+    /// Overwriting the live row and preserving the loser happen in one
+    /// transaction, so an interruption cannot drop the losing edit.
     pub fn upsert_from_sync(&self, record: &StoredRecord) -> Result<SyncOutcome> {
+        self.atomically(|store| store.apply_synced_row(record))
+    }
+
+    /// Apply a batch of synced rows in one transaction. One disk flush instead
+    /// of one per record, and an interrupted sync leaves the vault exactly as
+    /// it was.
+    pub fn upsert_all_from_sync(&self, records: &[StoredRecord]) -> Result<Vec<SyncOutcome>> {
+        self.atomically(|store| records.iter().map(|r| store.apply_synced_row(r)).collect())
+    }
+
+    fn apply_synced_row(&self, record: &StoredRecord) -> Result<SyncOutcome> {
         let existing = self.get_including_deleted(record.id)?;
 
         let Some(existing) = existing else {
@@ -420,7 +512,13 @@ impl Store {
     }
 
     /// Preserve the losing side of a conflict rather than discard it.
+    ///
+    /// A deletion that lost to an edit is not preserved: it has no content to
+    /// review or recover, and the edit it lost to is still live.
     fn stash_conflict(&self, loser: &StoredRecord) -> Result<()> {
+        if loser.deleted {
+            return Ok(());
+        }
         let conflict_id = format!(
             "{}-{}-{}-{}",
             loser.id, loser.hlc.wall_ms, loser.hlc.counter, loser.hlc.device_id
@@ -454,7 +552,8 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT id, secret_id, record_version, sealed, fingerprint,
                     hlc_wall_ms, hlc_counter, hlc_device, deleted, created_ms
-               FROM record_conflicts WHERE secret_id = ?1 ORDER BY created_ms DESC",
+               FROM record_conflicts
+              WHERE secret_id = ?1 AND deleted = 0 ORDER BY created_ms DESC",
         )?;
         let rows = stmt.query_map(params![secret_id.to_string()], row_to_conflict)?;
         let mut out = Vec::new();
@@ -471,7 +570,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT id, secret_id, record_version, sealed, fingerprint,
                     hlc_wall_ms, hlc_counter, hlc_device, deleted, created_ms
-               FROM record_conflicts ORDER BY created_ms DESC",
+               FROM record_conflicts WHERE deleted = 0 ORDER BY created_ms DESC",
         )?;
         let rows = stmt.query_map([], row_to_conflict)?;
         let mut out = Vec::new();
@@ -500,9 +599,11 @@ impl Store {
     /// All preserved conflicts across the whole vault, for a summary badge
     /// ("N unresolved conflicts") without a per-record query.
     pub fn count_conflicts(&self) -> Result<i64> {
-        Ok(self
-            .conn
-            .query_row("SELECT COUNT(*) FROM record_conflicts", [], |r| r.get(0))?)
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM record_conflicts WHERE deleted = 0",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     /// Discard a preserved conflict once the user has reviewed it (recovered
@@ -571,28 +672,17 @@ impl Store {
     ///
     /// Returns how many tombstones were purged.
     pub fn purge_expired_tombstones(&self, older_than_ms: i64) -> Result<usize> {
-        let ids: Vec<String> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT id FROM secrets WHERE deleted = 1 AND updated_ms < ?1")?;
-            let rows = stmt.query_map(params![older_than_ms], |r| r.get::<_, String>(0))?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            out
-        };
-        for id in &ids {
-            self.conn.execute(
-                "DELETE FROM record_conflicts WHERE secret_id = ?1",
-                params![id],
+        self.atomically(|store| {
+            store.conn.execute(
+                "DELETE FROM record_conflicts WHERE secret_id IN
+                    (SELECT id FROM secrets WHERE deleted = 1 AND updated_ms < ?1)",
+                params![older_than_ms],
             )?;
-        }
-        let purged = self.conn.execute(
-            "DELETE FROM secrets WHERE deleted = 1 AND updated_ms < ?1",
-            params![older_than_ms],
-        )?;
-        Ok(purged)
+            Ok(store.conn.execute(
+                "DELETE FROM secrets WHERE deleted = 1 AND updated_ms < ?1",
+                params![older_than_ms],
+            )?)
+        })
     }
 
     /// Ids of live records sharing a fingerprint. Exact duplicate detection is
@@ -633,6 +723,9 @@ impl Store {
 
     // --- trusted_devices -----------------------------------------------------
 
+    /// Record a device, replacing an earlier entry for the same device. Pairing
+    /// again with a device already on the list is normal (it was reset, or its
+    /// vault was removed) and must not fail.
     pub fn insert_trusted_device(
         &self,
         device_id: &str,
@@ -640,12 +733,18 @@ impl Store {
         sealed: &[u8],
         paired_ms: i64,
     ) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO trusted_devices (device_id, fingerprint, sealed, paired_ms)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![device_id, fingerprint, sealed, paired_ms],
-        )?;
-        Ok(())
+        self.atomically(|store| {
+            store.conn.execute(
+                "DELETE FROM trusted_devices WHERE device_id = ?1 OR fingerprint = ?2",
+                params![device_id, fingerprint],
+            )?;
+            store.conn.execute(
+                "INSERT INTO trusted_devices (device_id, fingerprint, sealed, paired_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![device_id, fingerprint, sealed, paired_ms],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn update_trusted_device_sealed(&self, device_id: &str, sealed: &[u8]) -> Result<()> {
@@ -1294,6 +1393,57 @@ mod tests {
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].record.sealed, b"edited-on-device-1");
         assert_eq!(store.count_conflicts().unwrap(), 1);
+    }
+
+    /// A deletion that loses to a concurrent edit has nothing in it to
+    /// review. Keeping it as a "conflict" made the whole conflict list fail to
+    /// load, because an empty row cannot be decrypted.
+    #[test]
+    fn a_losing_deletion_is_not_listed_as_a_conflict() {
+        let store = Store::open_in_memory().unwrap();
+        let original = record(b"original");
+        store.insert(&original).unwrap();
+        let deleted_at = Hlc {
+            wall_ms: 150,
+            counter: 0,
+            device_id: 1,
+        };
+        store.soft_delete(original.id, deleted_at).unwrap();
+
+        let mut edit = record(b"edited-on-device-2");
+        edit.id = original.id;
+        edit.hlc = Hlc {
+            wall_ms: 200,
+            counter: 0,
+            device_id: 2,
+        };
+        edit.version_vector = VersionVector::single(edit.hlc);
+        assert_eq!(
+            store.upsert_from_sync(&edit).unwrap(),
+            SyncOutcome::Conflict
+        );
+
+        assert_eq!(
+            store.get(original.id).unwrap().unwrap().sealed,
+            b"edited-on-device-2"
+        );
+        assert!(store.list_all_conflicts().unwrap().is_empty());
+        assert_eq!(store.count_conflicts().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_transaction_changes_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_meta("salt", b"old").unwrap();
+        let result: Result<()> = store.atomically(|s| {
+            s.set_meta("salt", b"new")?;
+            Err(Error::NotFound)
+        });
+        assert!(result.is_err());
+        assert_eq!(store.get_meta("salt").unwrap().unwrap(), b"old");
+        // And the connection is usable again afterwards.
+        store.set_meta_all(&[("salt", b"new")]).unwrap();
+        assert_eq!(store.get_meta("salt").unwrap().unwrap(), b"new");
     }
 
     /// A preserved conflict is not permanent clutter -- once the user has

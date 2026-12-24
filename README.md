@@ -108,7 +108,7 @@ Compare the result with the matching entry in the release's `CHECKSUMS.txt`. Rel
 
 ## Update or uninstall
 
-Envryn does not update itself in the `0.1.x` beta series. Download a newer installer from this repository and install it over the existing version. Your vault is stored separately and remains in place.
+Envryn does not update itself during the beta. Download a newer installer from this repository and install it over the existing version. Your vault is stored separately and remains in place.
 
 Uninstalling the app does not delete your vault. This protects users from losing secrets during an uninstall or reinstall.
 

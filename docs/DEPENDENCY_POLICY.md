@@ -101,7 +101,7 @@ Every crate here is expected to be present. Anything else in `crates/envryn-core
 **Cryptography** - `argon2`, `chacha20poly1305`, `hkdf`, `sha2`, `hmac`, `ed25519-dalek`,
 `x25519-dalek`, `spake2`, `rustls`, `getrandom`, `zeroize`, `secrecy`
 
-**Storage** - `rusqlite` (bundled SQLCipher), `serde`, `serde_json`
+**Storage** - `rusqlite` (bundled SQLite), `serde`, `serde_json`
 
 **Sync** - `tokio`, `rustls`, `rcgen` (self-signed device certificates), an mDNS crate
 

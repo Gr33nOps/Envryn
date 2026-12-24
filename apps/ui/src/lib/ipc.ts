@@ -137,8 +137,9 @@ export const secretDelete = (id: string) => call<void>("secret_delete", { id });
 export const secretDuplicates = (id: string) => call<string[]>("secret_duplicates", { id });
 export const projectList = () => call<VaultProject[]>("project_list");
 export const projectCreate = (name: string) => call<VaultProject>("project_create", { name });
-export const projectRename = (id: string, name: string) =>
-  call<VaultProject>("project_rename", { id, name });
+/** Rename a project and move every secret in it, all or nothing. */
+export const projectRename = (name: string, newName: string) =>
+  call<VaultProject>("project_rename", { name, newName });
 /** Delete a project and every secret in it; resolves to how many secrets were deleted. */
 export const projectDelete = (name: string) => call<number>("project_delete", { name });
 
@@ -231,9 +232,8 @@ export const searchParseQuery = (query: string) =>
 // below. This mirrors the Rust side: the human confirming the code is what
 // authorises the vault key transfer, not the command call itself.
 
-export const pairingHostStart = (manual: boolean) =>
-  call<PairingHostStarted>("pairing_host_start", { manual });
-export const pairingJoinStart = (address: string, port: number, code: string | null) =>
+export const pairingHostStart = () => call<PairingHostStarted>("pairing_host_start");
+export const pairingJoinStart = (address: string, port: number, code: string) =>
   call<void>("pairing_join_start", { address, port, code });
 export const pairingConfirm = (secret: string) => call<void>("pairing_confirm", { secret });
 export const pairingCancel = () => call<void>("pairing_cancel");

@@ -14,6 +14,9 @@ export const getRouter = () => {
         retry: false,
         staleTime: Infinity,
       },
+      // Do not keep the arguments of finished mutations around. See the note
+      // at the top of lib/use-vault.ts.
+      mutations: { gcTime: 0 },
     },
   });
 

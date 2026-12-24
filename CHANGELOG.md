@@ -2,6 +2,27 @@
 
 Notable user-facing changes are recorded here. Envryn follows semantic versioning while the project is in beta.
 
+## 0.2.1-beta - 2026-12-24
+
+### Safer
+
+- Copying or viewing a secret now includes every field, such as a database password or an SSH passphrase, along with its notes.
+- Changing a secret's type warns you before any field would be lost.
+- Pairing always needs the full 6-digit code. The QR code on the Devices page did not work and was removed.
+- If some records cannot be read, the vault says so instead of hiding them.
+- Locking reports a failure instead of looking locked when it is not.
+- Updated the bundled SQLite, TLS and other libraries to releases with known security fixes.
+
+### Easier to use
+
+- Projects can be renamed without losing their secrets.
+- Each secret has a More actions menu, and secrets can be deleted from the list.
+- The Sync link shows how many conflicts are waiting for you.
+- The Add secret form asks before discarding what you typed.
+- Importing a .env file lists the lines it could not read.
+- Search, forms and menus work properly with a keyboard and a screen reader, and very small text is larger.
+- Large vaults scroll and filter faster.
+
 ## 0.2.0-beta - 2026-09-24
 
 ### Local AI removed: a faster, lighter app

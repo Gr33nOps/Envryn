@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseEnvText } from "./EnvImportModal";
+import { parseEnvFile } from "./env-file";
+
+const parseEnvText = (text: string) => parseEnvFile(text).entries;
 
 describe("parseEnvText (adversarial: malformed .env content)", () => {
   it("returns an empty list for content with no KEY=VALUE lines, rather than throwing", () => {
@@ -69,5 +71,48 @@ describe("parseEnvText (adversarial: malformed .env content)", () => {
     // An empty value is filtered out (both key and value must be non-empty
     // per the function's own contract), not stored as a blank secret.
     expect(parseEnvText("EMPTY_VALUE=")).toEqual([]);
+  });
+});
+
+describe("parseEnvFile", () => {
+  it("drops comments after a value but keeps a # that belongs to it", () => {
+    expect(
+      parseEnvText(
+        ["PLAIN=abc # note", 'QUOTED="a # b" # note', "HASH=abc#def", "ONLY= # nothing"].join("\n"),
+      ),
+    ).toEqual([
+      { key: "PLAIN", value: "abc" },
+      { key: "QUOTED", value: "a # b" },
+      { key: "HASH", value: "abc#def" },
+    ]);
+  });
+
+  it("reads a quoted value that runs over several lines", () => {
+    const text = ['KEY="-----BEGIN-----', "line two", '-----END-----"', "NEXT=1"].join("\n");
+    expect(parseEnvText(text)).toEqual([
+      { key: "KEY", value: "-----BEGIN-----\nline two\n-----END-----" },
+      { key: "NEXT", value: "1" },
+    ]);
+  });
+
+  it("does not swallow the rest of the file after a stray quote", () => {
+    expect(parseEnvText('A="oops\nB=2')).toEqual([
+      { key: "A", value: '"oops' },
+      { key: "B", value: "2" },
+    ]);
+  });
+
+  it("keeps an escaped quote inside double quotes", () => {
+    expect(parseEnvText(String.raw`A="say \"hi\"" # c`)).toEqual([
+      { key: "A", value: String.raw`say \"hi\"` },
+    ]);
+  });
+
+  it("reports the lines it left out", () => {
+    expect(parseEnvFile("A=1\n\n# note\nnot a variable\nEMPTY=\n").skipped).toEqual([4, 5]);
+  });
+
+  it("reads files that start with a byte order mark", () => {
+    expect(parseEnvText("\uFEFFA=1")).toEqual([{ key: "A", value: "1" }]);
   });
 });

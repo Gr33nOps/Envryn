@@ -64,9 +64,9 @@ Stated plainly, because a threat model that claims to cover everything is not cr
 
 | ID | Threat | Mitigation | Residual risk |
 |---|---|---|---|
-| **V-01** | Stolen device, vault locked | All records AEAD-encrypted under a VMK wrapped by Argon2id; SQLCipher at rest | A weak master password is brute-forceable offline. Argon2id raises the cost; it cannot fix a 6-character password. Envryn enforces an 8-character minimum and shows a real-time strength estimate (`apps/ui/src/lib/password-strength.ts`: character-class entropy, a common-password blocklist, and repeated/sequential-run penalties) on every screen that sets a master or backup password -- not a full grammar-based estimator like zxcvbn, and advisory only, since the 8-character floor is still enforced independently in Rust and is not raised by a weak score. Found during the 2026-08-26 security audit that this row had claimed "shows strength" since Phase 1 with no such UI actually built; closed rather than left overclaiming. |
+| **V-01** | Stolen device, vault locked | All records AEAD-encrypted under a VMK wrapped by Argon2id | A weak master password is brute-forceable offline. Argon2id raises the cost; it cannot fix a 6-character password. Envryn enforces an 8-character minimum and shows a real-time strength estimate (`apps/ui/src/lib/password-strength.ts`: character-class entropy, a common-password blocklist, and repeated/sequential-run penalties) on every screen that sets a master or backup password -- not a full grammar-based estimator like zxcvbn, and advisory only, since the 8-character floor is still enforced independently in Rust and is not raised by a weak score. Found during the 2026-08-26 security audit that this row had claimed "shows strength" since Phase 1 with no such UI actually built; closed rather than left overclaiming. |
 | **V-02** | Stolen device, vault unlocked | Auto-lock on idle, on session lock, on backgrounding | Anything readable in the window before lock |
-| **V-03** | Another local user account reads the DB file | SQLCipher + OS file ACLs | None significant |
+| **V-03** | Another local user account reads the DB file | Sealed records + OS file ACLs | Record count and timestamps, as in V-13 |
 | **V-04** | Offline password guessing | Argon2id calibrated to 500-800 ms, params raisable | Bounded by password entropy |
 | **V-05** | Ciphertext moved between rows to swap a credential | AAD binds ciphertext to record id, version, type | None - authentication fails |
 | **V-06** | Rollback of one record to an older ciphertext | `record_version` in AAD | Whole-database rollback still possible; sync HLCs surface it |
@@ -87,7 +87,7 @@ Stated plainly, because a threat model that claims to cover everything is not cr
 |---|---|---|---|
 | **S-01** | Passive LAN eavesdropping | TLS 1.3; payloads independently AEAD-sealed | Traffic analysis reveals that sync occurred |
 | **S-02** | Active MITM during sync | Mutual TLS with pinned fingerprints | None - an unpinned certificate fails the handshake |
-| **S-03** | MITM during **pairing** | QR path: high-entropy out-of-band secret. Manual path: SPAKE2. Both: user-confirmed SAS over a transcript covering both identities | A user who confirms without comparing the digits. UI makes comparison the explicit action. |
+| **S-03** | MITM during **pairing** | SPAKE2 over the typed 6-digit code, then a user-confirmed SAS over a transcript covering both identities | A user who confirms without comparing the digits. UI makes comparison the explicit action. |
 | **S-04** | Brute-forcing a short pairing code | SPAKE2 gives one online guess per attempt; sessions single-use, 120 s expiry | Negligible |
 | **S-05** | Revoked device continues syncing | Verifier consults `trusted_devices` **during the handshake** | None - connection fails, not an app-layer check |
 | **S-06** | Replay of captured sync traffic | TLS 1.3 anti-replay; HLC ordering rejects stale writes | None significant |

@@ -25,7 +25,12 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::sync::identity::Fingerprint;
 use crate::sync::pairing::{ManualPairing, PairingSession, QrPairing};
-use crate::sync::protocol::{read_json, write_json};
+use crate::sync::protocol::{read_json_limited, write_json};
+
+/// The largest message accepted while pairing. The peer is not authenticated
+/// yet, so it must not be able to make this device allocate much; the real
+/// messages are a few hundred bytes.
+const MAX_PAIRING_MESSAGE: u32 = 16 * 1024;
 
 /// The peer's claimed identity, as read off the wire during the handshake.
 /// Not yet trusted for anything beyond "this is who to compute the SAS
@@ -59,7 +64,7 @@ fn exchange<S: Read + Write>(
             payload: my_payload,
         },
     )?;
-    let inbound: HandshakeMessage = read_json(stream)?;
+    let inbound: HandshakeMessage = read_json_limited(stream, MAX_PAIRING_MESSAGE)?;
 
     let their_fingerprint =
         Fingerprint::from_hex(&inbound.fingerprint).map_err(|_| Error::AuthenticationFailed)?;
@@ -138,7 +143,7 @@ pub fn send_sealed_vmk<S: Write>(stream: &mut S, sealed: &[u8]) -> Result<()> {
 /// Receive the sealed VMK sent by [`send_sealed_vmk`]. Pass the result to
 /// [`crate::sync::pairing::open_vmk`].
 pub fn receive_sealed_vmk<S: Read>(stream: &mut S) -> Result<Vec<u8>> {
-    read_json(stream)
+    read_json_limited(stream, MAX_PAIRING_MESSAGE)
 }
 
 #[cfg(test)]

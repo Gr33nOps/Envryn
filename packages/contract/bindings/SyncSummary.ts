@@ -15,4 +15,9 @@ records_sent: number,
  * losing side of each was preserved, not discarded, but the frontend
  * should surface a non-zero count rather than let it pass silently.
  */
-conflicts: number, };
+conflicts: number, 
+/**
+ * Records the other device sent that this version cannot store, because a
+ * newer version of Envryn wrote them.
+ */
+records_skipped: number, };

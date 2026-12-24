@@ -2,12 +2,19 @@ import * as React from "react";
 import { Archive, FileDown, RotateCcw, ShieldCheck } from "lucide-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Button, Field, Input, Modal } from "@/components/envryn/ui";
+import { Button, Field, FormError, Input, Modal } from "@/components/envryn/ui";
 import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
 import { backupCreate, backupRestore, IpcError } from "@/lib/ipc";
+import { expectFilePicker } from "@/lib/platform";
 import { useRefreshVaultCache } from "@/lib/use-vault";
 
 export const Route = createFileRoute("/vault/backup")({ component: Backup });
+
+interface RestoreErrors {
+  backup?: string;
+  next?: string;
+  form?: string;
+}
 
 function restoreErrorMessage(err: unknown): string {
   if (err instanceof IpcError) {
@@ -29,12 +36,11 @@ function CreateBackupModal({
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) {
-      setPassword("");
-      setConfirm("");
-      setError(null);
-      setLoading(false);
-    }
+    // On close as well as on open, so no password stays in memory.
+    setPassword("");
+    setConfirm("");
+    setError(null);
+    setLoading(false);
   }, [open]);
 
   async function create() {
@@ -51,6 +57,7 @@ function CreateBackupModal({
     try {
       // Rust opens the system Save dialog; `null` means it was cancelled,
       // which is not an error -- leave the modal open to try again.
+      expectFilePicker();
       const savedTo = await backupCreate(password);
       if (savedTo === null) return;
       onOpenChange(false);
@@ -66,19 +73,21 @@ function CreateBackupModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
+      keepOpen
+      onSubmit={() => void create()}
       title="Create encrypted backup"
       description="Choose a password for this backup, separate from your vault password. Envryn cannot recover a lost backup password. You'll pick where to save the file next."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="primary" loading={loading} onClick={() => void create()}>
+          <Button type="submit" variant="primary" loading={loading}>
             Choose location and save
           </Button>
         </>
       }
     >
       <div className="space-y-3">
-        <Field label="Backup password" error={error ?? undefined}>
+        <Field label="Backup password" hint="At least 8 characters." error={error ?? undefined}>
           <Input
             type="password"
             autoFocus
@@ -118,42 +127,44 @@ function RestoreBackupModal({
   const [backupPassword, setBackupPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [errors, setErrors] = React.useState<RestoreErrors>({});
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) {
-      setBackupPassword("");
-      setNewPassword("");
-      setConfirm("");
-      setError(null);
-      setLoading(false);
-    }
+    // On close as well as on open, so no password stays in memory.
+    setBackupPassword("");
+    setNewPassword("");
+    setConfirm("");
+    setErrors({});
+    setLoading(false);
   }, [open]);
 
   async function restore() {
-    setError(null);
+    setErrors({});
     if (!backupPassword) {
-      setError("Enter the password this backup was created with.");
+      setErrors({ backup: "Enter the password this backup was created with." });
       return;
     }
     if (newPassword.length < 8) {
-      setError("Your new master password must be at least 8 characters.");
+      setErrors({ next: "Your new master password must be at least 8 characters." });
       return;
     }
     if (newPassword !== confirm) {
-      setError("Those new passwords do not match.");
+      setErrors({ next: "Those new passwords do not match." });
       return;
     }
     setLoading(true);
     try {
       // Rust opens the system Open dialog; `null` means it was cancelled.
+      expectFilePicker();
       const summary = await backupRestore(backupPassword, newPassword);
       if (summary === null) return;
       onOpenChange(false);
       onRestored(summary.restored);
     } catch (err) {
-      setError(restoreErrorMessage(err));
+      const message = restoreErrorMessage(err);
+      const wrongPassword = err instanceof IpcError && err.code === "auth_failed";
+      setErrors(wrongPassword ? { backup: message } : { form: message });
     } finally {
       setLoading(false);
     }
@@ -163,12 +174,14 @@ function RestoreBackupModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
+      keepOpen
+      onSubmit={() => void restore()}
       title="Restore from backup"
       description="This replaces the vault currently on this device. The existing vault file is kept, renamed aside with a timestamp, not deleted. You'll choose the backup file next."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="primary" loading={loading} onClick={() => void restore()}>
+          <Button type="submit" variant="primary" loading={loading}>
             Choose backup file and restore
           </Button>
         </>
@@ -178,27 +191,32 @@ function RestoreBackupModal({
         <div className="rounded-md border border-warning/35 bg-warning/10 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
           <p className="font-medium text-warning">Restoring replaces the current vault.</p>
           <p className="mt-1">
-            You will choose a new master password below -- restoring does not reuse the backup's
-            password or the current vault's password.
+            Choose a new master password below. Restoring does not reuse the backup's password or
+            the current vault's password. Paired devices have to be paired again afterwards.
           </p>
         </div>
-        <Field label="Backup password">
+        <FormError>{errors.form}</FormError>
+        <Field label="Backup password" error={errors.backup}>
           <Input
             type="password"
             autoFocus
+            invalid={Boolean(errors.backup)}
             value={backupPassword}
-            onChange={(event) => setBackupPassword(event.target.value)}
+            onChange={(event) => {
+              setBackupPassword(event.target.value);
+              setErrors({});
+            }}
           />
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="New master password" error={error ?? undefined}>
+          <Field label="New master password" hint="At least 8 characters." error={errors.next}>
             <Input
               type="password"
-              invalid={Boolean(error)}
+              invalid={Boolean(errors.next)}
               value={newPassword}
               onChange={(event) => {
                 setNewPassword(event.target.value);
-                setError(null);
+                setErrors({});
               }}
             />
             <PasswordStrengthMeter password={newPassword} />
@@ -209,7 +227,7 @@ function RestoreBackupModal({
               value={confirm}
               onChange={(event) => {
                 setConfirm(event.target.value);
-                setError(null);
+                setErrors({});
               }}
             />
           </Field>
@@ -226,9 +244,9 @@ function Backup() {
   const [restoring, setRestoring] = React.useState(false);
 
   function handleRestored(count: number) {
-    refreshVaultCache();
+    void refreshVaultCache();
     toast(`Restored ${count} secret${count === 1 ? "" : "s"}`, {
-      description: "Your vault now uses the new password you chose.",
+      description: "Your vault now uses the new password. Pair your other devices again to sync.",
     });
     void navigate({ to: "/vault" });
   }
@@ -261,8 +279,7 @@ function Backup() {
               <div>
                 <p className="text-[13px] font-medium">Encrypted backup</p>
                 <p className="mt-1 text-[11.5px] text-muted-foreground">
-                  Envryn does not keep a history of past backups -- each one is a file you choose
-                  the location for.
+                  Each backup is a file, and you choose where it goes. Envryn keeps no list of them.
                 </p>
               </div>
             </div>
@@ -275,7 +292,7 @@ function Backup() {
                 <RotateCcw />
                 Restore
               </Button>
-              <span className="self-center text-[10.5px] text-subtle-foreground">
+              <span className="self-center text-[11px] text-subtle-foreground">
                 Restore replaces this vault
               </span>
             </div>

@@ -11,6 +11,7 @@
  * that happens to be reachable.
  */
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as ipc from "./ipc";
 
 /** How often to look for paired devices while the app is open and visible. */
@@ -60,6 +61,7 @@ export async function runAutoSyncPass(): Promise<void> {
  * Settings takes effect without a restart.
  */
 export function useAutoSync(): void {
+  const client = useQueryClient();
   React.useEffect(() => {
     if (!ipc.isTauri()) return;
     let stopped = false;
@@ -70,6 +72,12 @@ export function useAutoSync(): void {
       running = true;
       try {
         await runAutoSyncPass();
+        // A pass can set an edit aside without changing any record, and
+        // nothing else would report that.
+        if (!stopped) {
+          await client.invalidateQueries({ queryKey: ["conflicts"] });
+          await client.invalidateQueries({ queryKey: ["devices"] });
+        }
       } catch {
         // Settings or discovery unavailable this time; try again later.
       } finally {
@@ -89,5 +97,5 @@ export function useAutoSync(): void {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [client]);
 }

@@ -22,7 +22,7 @@ use crate::model::{
     SecretUpdate, TrustedDevice, VaultProject,
 };
 use crate::platform;
-use crate::storage::{meta_keys, Hlc, Store, StoredRecord, RECORD_VERSION};
+use crate::storage::{meta_keys, ConflictRecord, Hlc, Store, StoredRecord, RECORD_VERSION};
 
 pub const CRYPTO_VERSION: u32 = 1;
 
@@ -32,7 +32,9 @@ pub const CRYPTO_VERSION: u32 = 1;
 #[ts(export)]
 pub struct ConflictSummary {
     pub conflict_id: String,
-    pub record: SecretRecord,
+    /// A summary, not the record: listing conflicts must not hand every
+    /// preserved value to the UI at once.
+    pub record: SecretSummary,
 }
 
 /// Keys and decrypted records held only while unlocked.
@@ -51,19 +53,22 @@ struct UnlockedState {
     /// fixed before anything works.
     local_device_id: u64,
     /// The most recent HLC this device has produced or observed, advanced by
-    /// [`Vault::tick_hlc`]. Starts at `Hlc::ZERO` each session rather than
-    /// being persisted and reloaded -- real wall-clock time dominates
-    /// ordering in every practical case, and the only scenario that would
-    /// need persisted counter state (two writes racing within the same
-    /// millisecond, separated by an app restart) is not worth the added
-    /// complexity to close.
+    /// [`Vault::tick_hlc`]. Seeded from the newest clock in the store at
+    /// unlock and again after a sync (see [`Store::latest_hlc`]), so an edit
+    /// always orders after the value it was made on, even when this device's
+    /// wall clock runs behind a peer's.
     last_hlc: Hlc,
+    /// Rows that could not be read when the index was last loaded. They stay
+    /// in the database untouched; see [`Vault::unreadable_records`].
+    unreadable: usize,
 }
 
 impl Drop for UnlockedState {
     fn drop(&mut self) {
         // VaultKeys zeroizes itself. The decrypted index must be cleared too:
-        // it holds every secret value in the vault.
+        // it holds every secret value in the vault. Clearing the Vec alone
+        // would only free the strings, leaving their bytes in the heap.
+        model::wipe_records(&mut self.index);
         self.index.clear();
     }
 }
@@ -118,12 +123,17 @@ impl Vault {
         let kek = kdf::derive_kek(password, &salt, params)?;
         let wrapped = vmk.wrap(&kek, KeySlot::Password)?;
 
-        store.set_meta(meta_keys::CRYPTO_VERSION, &CRYPTO_VERSION.to_le_bytes())?;
-        store.set_meta(meta_keys::KDF_SALT, &salt)?;
-        store.set_meta(meta_keys::KDF_PARAMS, &serde_json::to_vec(&params)?)?;
-        store.set_meta(&wrapped_key(KeySlot::Password), wrapped.as_bytes())?;
-
         let keys = VaultKeys::derive_from(&vmk)?;
+        store.set_meta_all(&[
+            (
+                meta_keys::CRYPTO_VERSION,
+                CRYPTO_VERSION.to_le_bytes().as_slice(),
+            ),
+            (meta_keys::KDF_SALT, salt.as_slice()),
+            (meta_keys::KDF_PARAMS, &serde_json::to_vec(&params)?),
+            (&wrapped_key(KeySlot::Password), wrapped.as_bytes()),
+        ])?;
+
         Ok(Self {
             store,
             state: Some(UnlockedState {
@@ -131,8 +141,20 @@ impl Vault {
                 index: Vec::new(),
                 local_device_id: 0,
                 last_hlc: Hlc::ZERO,
+                unreadable: 0,
             }),
         })
+    }
+
+    /// Whether a usable vault exists at `path`.
+    ///
+    /// Not the same as "the file exists": an interrupted first run leaves an
+    /// empty database behind, and treating that as a vault would strand the
+    /// user on an unlock screen no password can pass. A file that is there but
+    /// cannot be opened (damaged, or written by a newer version) *does* count,
+    /// so nobody is ever invited to create a new vault over it.
+    pub fn exists_at(path: &Path) -> bool {
+        path.exists() && !matches!(Self::open(path), Err(Error::VaultNotFound))
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -186,15 +208,21 @@ impl Vault {
 
         let kek = kdf::derive_kek(password, &salt, params)?;
         let vmk = VaultMasterKey::unwrap_from(&kek, &wrapped, KeySlot::Password)?;
-        let keys = VaultKeys::derive_from(&vmk)?;
+        self.open_with_keys(VaultKeys::derive_from(&vmk)?)
+    }
 
+    /// The part of unlocking both key slots share: load the index and enter
+    /// the unlocked state.
+    fn open_with_keys(&mut self, keys: VaultKeys) -> Result<()> {
         self.purge_expired_tombstones()?;
-        let index = load_index(&self.store, &keys.record)?;
+        let (index, unreadable) = load_index(&self.store, &keys.record)?;
+        let last_hlc = self.store.latest_hlc()?;
         self.state = Some(UnlockedState {
             keys,
             index,
             local_device_id: 0,
-            last_hlc: Hlc::ZERO,
+            last_hlc,
+            unreadable,
         });
         Ok(())
     }
@@ -227,6 +255,28 @@ impl Vault {
     pub fn set_local_device_id(&mut self, id: u64) -> Result<()> {
         self.state_mut()?.local_device_id = id;
         Ok(())
+    }
+
+    /// As [`Vault::set_local_device_id`], for when the installation's identity
+    /// could not be read. Uses an id kept in this vault file instead, created
+    /// on first need, so a damaged identity file costs sync and not access to
+    /// the vault. Random rather than derived from the keys: every paired
+    /// device holds the same keys, and the id has to differ between them.
+    pub fn use_fallback_device_id(&mut self) -> Result<()> {
+        self.state()?;
+        let stored = self
+            .store
+            .get_meta(meta_keys::DEVICE_ID)?
+            .and_then(|b| <[u8; 8]>::try_from(b).ok());
+        let bytes = match stored {
+            Some(bytes) => bytes,
+            None => {
+                let fresh = uuid::Uuid::now_v7().as_u64_pair().1.to_le_bytes();
+                self.store.set_meta(meta_keys::DEVICE_ID, &fresh)?;
+                fresh
+            }
+        };
+        self.set_local_device_id(u64::from_le_bytes(bytes))
     }
 
     /// Advance and return this vault's HLC for a new local write.
@@ -266,6 +316,13 @@ impl Vault {
         Ok(self.state()?.index.len())
     }
 
+    /// How many stored records could not be read and are therefore missing
+    /// from [`Vault::list`]. One damaged row must not lock the user out of all
+    /// the others, but it must not vanish without a word either.
+    pub fn unreadable_records(&self) -> Result<usize> {
+        Ok(self.state()?.unreadable)
+    }
+
     /// Re-read the in-memory index from the store, replacing the cached copy.
     ///
     /// The index is loaded once at unlock and then served from memory (that is
@@ -280,14 +337,14 @@ impl Vault {
     /// connection sees the other connection's committed rows on the next read.
     /// Requires the vault to be unlocked.
     pub fn reload_index(&mut self) -> Result<()> {
-        self.state()?;
-        let index = {
-            let state = self.state.as_ref().ok_or(Error::Locked)?;
-            load_index(&self.store, &state.keys.record)?
-        };
-        if let Some(state) = self.state.as_mut() {
-            state.index = index;
-        }
+        let (index, unreadable) = load_index(&self.store, &self.state()?.keys.record)?;
+        let newest = self.store.latest_hlc()?;
+        let state = self.state_mut()?;
+        model::wipe_records(&mut state.index);
+        state.index = index;
+        state.unreadable = unreadable;
+        // Local edits from here on must order after everything just received.
+        state.last_hlc = state.last_hlc.max(newest);
         Ok(())
     }
 
@@ -316,7 +373,7 @@ impl Vault {
         let mut projects = self.list_projects()?;
         if projects
             .iter()
-            .any(|project| project.name.eq_ignore_ascii_case(trimmed))
+            .any(|project| same_project(&project.name, trimmed))
         {
             return Err(Error::InvalidInput(
                 "a project with that name already exists",
@@ -333,8 +390,24 @@ impl Vault {
         Ok(project)
     }
 
-    /// Rename first-class project metadata while preserving its stable ID.
+    /// Rename a project, moving every secret filed under it along with it.
+    ///
+    /// The project entry keeps its stable id. All of it is one transaction, so
+    /// an interruption cannot leave half the secrets under each name.
     pub fn rename_project(&mut self, id: &str, name: &str) -> Result<VaultProject> {
+        let current = self
+            .list_projects()?
+            .into_iter()
+            .find(|project| project.id == id)
+            .ok_or(Error::NotFound)?
+            .name;
+        self.rename_project_by_name(&current, name)
+    }
+
+    /// As [`Vault::rename_project`], for a project known only by the name its
+    /// secrets carry (records written before projects had entries of their
+    /// own). Such a project gains an entry here.
+    pub fn rename_project_by_name(&mut self, current: &str, name: &str) -> Result<VaultProject> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return Err(Error::InvalidInput("a project needs a name"));
@@ -343,22 +416,71 @@ impl Vault {
             return Err(Error::InvalidInput("project name is too long"));
         }
         let mut projects = self.list_projects()?;
-        if projects
-            .iter()
-            .any(|project| project.id != id && project.name.eq_ignore_ascii_case(trimmed))
+        // Changing only the capitalisation is a rename, not a collision.
+        if !same_project(current, trimmed)
+            && (projects.iter().any(|p| same_project(&p.name, trimmed))
+                || self
+                    .state()?
+                    .index
+                    .iter()
+                    .any(|r| same_project(&r.project, trimmed)))
         {
             return Err(Error::InvalidInput(
                 "a project with that name already exists",
             ));
         }
-        let project = projects
+
+        let now = now_ms();
+        let mut moved: Vec<SecretRecord> = self
+            .state()?
+            .index
+            .iter()
+            .filter(|r| same_project(&r.project, current))
+            .cloned()
+            .collect();
+        let renamed = match projects
             .iter_mut()
-            .find(|project| project.id == id)
-            .ok_or(Error::NotFound)?;
-        project.name = trimmed.to_string();
-        let renamed = project.clone();
+            .find(|project| same_project(&project.name, current))
+        {
+            Some(project) => {
+                project.name = trimmed.to_string();
+                project.clone()
+            }
+            None if moved.is_empty() => return Err(Error::NotFound),
+            None => {
+                let project = VaultProject {
+                    id: uuid::Uuid::now_v7().to_string(),
+                    name: trimmed.to_string(),
+                    created_ms: now,
+                };
+                projects.push(project.clone());
+                project
+            }
+        };
         projects.sort_by_key(|project| project.name.to_lowercase());
-        self.save_projects(&projects)?;
+
+        let mut rows = Vec::with_capacity(moved.len());
+        for record in &mut moved {
+            record.project = trimmed.to_string();
+            record.updated_ms = now;
+            let hlc = self.tick_hlc()?;
+            rows.push(seal_record(record, &self.state()?.keys, hlc)?);
+        }
+        let sealed_projects = self.seal_projects(&projects)?;
+        self.store.atomically(|store| {
+            for row in &rows {
+                store.update(row)?;
+            }
+            store.set_meta(meta_keys::PROJECTS, sealed_projects.as_bytes())
+        })?;
+        model::wipe_records(&mut moved);
+
+        for record in &mut self.state_mut()?.index {
+            if same_project(&record.project, current) {
+                record.project = trimmed.to_string();
+                record.updated_ms = now;
+            }
+        }
         Ok(renamed)
     }
 
@@ -368,9 +490,9 @@ impl Vault {
     /// Matches the name case-insensitively, the same way the UI groups
     /// projects, so a project inferred from older records (no metadata entry)
     /// is deleted exactly as completely as a first-class one. Secrets are
-    /// soft-deleted through [`Vault::delete_secret`], so the deletions sync to
-    /// paired devices as tombstones rather than silently reappearing on the
-    /// next sync.
+    /// soft-deleted like [`Vault::delete_secret`] does, so the deletions sync
+    /// to paired devices as tombstones rather than silently reappearing on the
+    /// next sync. One transaction: the project goes entirely or not at all.
     pub fn delete_project(&mut self, name: &str) -> Result<usize> {
         let target = name.trim();
         if target.is_empty() {
@@ -380,27 +502,50 @@ impl Vault {
             .state()?
             .index
             .iter()
-            .filter(|record| record.project.trim().eq_ignore_ascii_case(target))
+            .filter(|record| same_project(&record.project, target))
             .map(|record| record.id)
             .collect();
-        for id in &ids {
-            self.delete_secret(*id)?;
-        }
-
         let mut projects = self.list_projects()?;
         let before = projects.len();
-        projects.retain(|project| !project.name.eq_ignore_ascii_case(target));
-        if projects.len() != before {
-            self.save_projects(&projects)?;
-        } else if ids.is_empty() {
+        projects.retain(|project| !same_project(&project.name, target));
+        if projects.len() == before && ids.is_empty() {
             return Err(Error::NotFound);
         }
+
+        let mut deletions = Vec::with_capacity(ids.len());
+        for id in &ids {
+            deletions.push((*id, self.tick_hlc()?));
+        }
+        let sealed_projects = self.seal_projects(&projects)?;
+        self.store.atomically(|store| {
+            for (id, hlc) in &deletions {
+                store.soft_delete(*id, *hlc)?;
+            }
+            store.set_meta(meta_keys::PROJECTS, sealed_projects.as_bytes())
+        })?;
+        self.forget(|record| same_project(&record.project, target))?;
         Ok(ids.len())
     }
 
-    fn save_projects(&self, projects: &[VaultProject]) -> Result<()> {
+    /// Drop matching records from the in-memory index, wiping them first.
+    fn forget(&mut self, matches: impl Fn(&SecretRecord) -> bool) -> Result<()> {
+        self.state_mut()?.index.retain_mut(|record| {
+            let drop_it = matches(record);
+            if drop_it {
+                record.wipe();
+            }
+            !drop_it
+        });
+        Ok(())
+    }
+
+    fn seal_projects(&self, projects: &[VaultProject]) -> Result<Sealed> {
         let plaintext = Zeroizing::new(serde_json::to_vec(projects)?);
-        let sealed = aead::seal(&self.state()?.keys.record, &plaintext, projects_aad())?;
+        aead::seal(&self.state()?.keys.record, &plaintext, projects_aad())
+    }
+
+    fn save_projects(&self, projects: &[VaultProject]) -> Result<()> {
+        let sealed = self.seal_projects(projects)?;
         self.store.set_meta(meta_keys::PROJECTS, sealed.as_bytes())
     }
 
@@ -460,16 +605,10 @@ impl Vault {
     /// kept rather than silently discarded.
     pub fn list_conflicts(&self, id: SecretId) -> Result<Vec<ConflictSummary>> {
         let state = self.state()?;
-        self.store
-            .list_conflicts(id)?
-            .into_iter()
-            .map(|c| {
-                Ok(ConflictSummary {
-                    conflict_id: c.conflict_id,
-                    record: open_record(&c.record, &state.keys.record)?,
-                })
-            })
-            .collect()
+        Ok(summarise_conflicts(
+            self.store.list_conflicts(id)?,
+            &state.keys.record,
+        ))
     }
 
     /// Total preserved conflicts across the vault, for a summary badge.
@@ -482,16 +621,10 @@ impl Vault {
     /// (unlike `list_conflicts`, scoped to a caller-supplied id).
     pub fn list_all_conflicts(&self) -> Result<Vec<ConflictSummary>> {
         let state = self.state()?;
-        self.store
-            .list_all_conflicts()?
-            .into_iter()
-            .map(|c| {
-                Ok(ConflictSummary {
-                    conflict_id: c.conflict_id,
-                    record: open_record(&c.record, &state.keys.record)?,
-                })
-            })
-            .collect()
+        Ok(summarise_conflicts(
+            self.store.list_all_conflicts()?,
+            &state.keys.record,
+        ))
     }
 
     /// Keep a preserved conflict as a brand-new record -- its own id, its own
@@ -499,6 +632,9 @@ impl Vault {
     /// original conflict. Once a user decides "I want to keep both edits,"
     /// the two are no longer the same record: they can now evolve
     /// independently, which a fresh id makes possible.
+    ///
+    /// The new record is written and the conflict removed in one transaction:
+    /// until the copy is safely stored, the preserved edit stays where it is.
     pub fn recover_conflict(&mut self, conflict_id: &str) -> Result<SecretSummary> {
         let record = {
             let state = self.state()?;
@@ -508,17 +644,23 @@ impl Vault {
                 .ok_or(Error::NotFound)?;
             open_record(&losing.record, &state.keys.record)?
         };
-        self.store.delete_conflict(conflict_id)?;
-        self.create_secret(NewSecret {
-            name: record.name,
-            project: record.project,
-            environment: record.environment,
-            payload: record.payload,
-            notes: record.notes,
-            tags: record.tags,
-            provider: record.provider,
-            expires_ms: record.expires_ms,
-        })
+        let now = now_ms();
+        let record = SecretRecord {
+            id: SecretId::new(),
+            created_ms: now,
+            updated_ms: now,
+            ..record
+        };
+        let hlc = self.tick_hlc()?;
+        let stored = seal_record(&record, &self.state()?.keys, hlc)?;
+        self.store.atomically(|store| {
+            store.insert(&stored)?;
+            store.delete_conflict(conflict_id)
+        })?;
+
+        let summary = record.summary();
+        self.state_mut()?.index.insert(0, record);
+        Ok(summary)
     }
 
     /// Discard a preserved conflict without keeping it as a record -- the
@@ -559,7 +701,7 @@ impl Vault {
         Ok(summary)
     }
 
-    /// Insert a fully-formed record exactly as given -- id, timestamps, and
+    /// Insert fully-formed records exactly as given -- id, timestamps, and
     /// all -- bypassing the "assign a new id, stamp now" path
     /// [`Vault::create_secret`] uses.
     ///
@@ -571,17 +713,32 @@ impl Vault {
     /// `StoredRecord`, one layer down), so from the sync system's point of
     /// view a restored record is indistinguishable from a freshly written
     /// one -- consistent with backups being data-only (see `crate::backup`).
-    pub fn import_record(&mut self, record: SecretRecord) -> Result<()> {
-        if record.name.trim().is_empty() {
-            return Err(Error::InvalidInput("a secret needs a name"));
+    ///
+    /// All of them or none, in one transaction: a large restore costs one disk
+    /// flush rather than one per secret.
+    pub fn import_records(&mut self, records: Vec<SecretRecord>) -> Result<()> {
+        let mut rows = Vec::with_capacity(records.len());
+        for record in &records {
+            if record.name.trim().is_empty() {
+                return Err(Error::InvalidInput("a secret needs a name"));
+            }
+            model::validate_payload(&record.payload)?;
+            let hlc = self.tick_hlc()?;
+            rows.push(seal_record(record, &self.state()?.keys, hlc)?);
         }
-        model::validate_payload(&record.payload)?;
-
-        let hlc = self.tick_hlc()?;
-        let stored = seal_record(&record, &self.state()?.keys, hlc)?;
-        self.store.insert(&stored)?;
-        self.state_mut()?.index.insert(0, record);
+        self.store.atomically(|store| {
+            for row in &rows {
+                store.insert(row)?;
+            }
+            Ok(())
+        })?;
+        self.state_mut()?.index.splice(0..0, records);
         Ok(())
+    }
+
+    /// [`Vault::import_records`] for a single record.
+    pub fn import_record(&mut self, record: SecretRecord) -> Result<()> {
+        self.import_records(vec![record])
     }
 
     /// Every record, fully decrypted.
@@ -618,7 +775,6 @@ impl Vault {
             record.environment = environment;
         }
         if let Some(payload) = update.payload {
-            model::validate_payload(&payload)?;
             record.payload = payload;
         }
         if let Some(notes) = update.notes {
@@ -640,9 +796,9 @@ impl Vault {
             record.rotated_ms = Some(now);
         }
 
-        if record.name.is_empty() {
-            return Err(Error::InvalidInput("a secret needs a name"));
-        }
+        // The same limits a new secret has to meet, so an edit cannot store
+        // something creation would have refused.
+        model::validate_record(&record)?;
 
         let hlc = self.tick_hlc()?;
         let stored = seal_record(&record, &self.state()?.keys, hlc)?;
@@ -651,7 +807,7 @@ impl Vault {
         let summary = record.summary();
         let state = self.state_mut()?;
         if let Some(slot) = state.index.get_mut(position) {
-            *slot = record;
+            std::mem::replace(slot, record).wipe();
         }
         Ok(summary)
     }
@@ -660,8 +816,7 @@ impl Vault {
         self.state()?;
         let hlc = self.tick_hlc()?;
         self.store.soft_delete(id, hlc)?;
-        self.state_mut()?.index.retain(|r| r.id != id);
-        Ok(())
+        self.forget(|r| r.id == id)
     }
 
     /// Change the master password.
@@ -705,12 +860,11 @@ impl Vault {
         let new_kek = kdf::derive_kek(new, &new_salt, params)?;
         let rewrapped = vmk.wrap(&new_kek, KeySlot::Password)?;
 
-        self.store.set_meta(meta_keys::KDF_SALT, &new_salt)?;
-        self.store
-            .set_meta(meta_keys::KDF_PARAMS, &serde_json::to_vec(&params)?)?;
-        self.store
-            .set_meta(&wrapped_key(KeySlot::Password), rewrapped.as_bytes())?;
-        Ok(())
+        self.store.set_meta_all(&[
+            (meta_keys::KDF_SALT, new_salt.as_slice()),
+            (meta_keys::KDF_PARAMS, &serde_json::to_vec(&params)?),
+            (&wrapped_key(KeySlot::Password), rewrapped.as_bytes()),
+        ])
     }
 
     /// Whether the platform slot is set up. Callable while locked -- this is
@@ -767,11 +921,10 @@ impl Vault {
         let platform_blob = platform::dpapi_protect(platform_kek.as_slice())?;
         let wrapped_platform = vmk.wrap(&platform_kek, KeySlot::Platform)?;
 
-        self.store
-            .set_meta(meta_keys::PLATFORM_KEY_BLOB, &platform_blob)?;
-        self.store
-            .set_meta(&wrapped_key(KeySlot::Platform), wrapped_platform.as_bytes())?;
-        Ok(())
+        self.store.set_meta_all(&[
+            (meta_keys::PLATFORM_KEY_BLOB, &platform_blob),
+            (&wrapped_key(KeySlot::Platform), wrapped_platform.as_bytes()),
+        ])
     }
 
     /// Disable the platform slot. The password slot is untouched, so this can
@@ -779,13 +932,14 @@ impl Vault {
     /// nothing here that could fail in a way that also breaks the password.
     pub fn disable_platform_protection(&mut self) -> Result<()> {
         self.state()?;
-        self.store.delete_meta(meta_keys::PLATFORM_KEY_BLOB)?;
-        self.store.delete_meta(&wrapped_key(KeySlot::Platform))?;
-        // A Hello gate with no platform slot behind it to gate is a
-        // dangling setting, not a stronger one -- clear it along with the
-        // slot it was protecting.
-        self.store.delete_meta(meta_keys::HELLO_GATE_ENABLED)?;
-        Ok(())
+        self.store.atomically(|store| {
+            store.delete_meta(meta_keys::PLATFORM_KEY_BLOB)?;
+            store.delete_meta(&wrapped_key(KeySlot::Platform))?;
+            // A Hello gate with no platform slot behind it to gate is a
+            // dangling setting, not a stronger one -- clear it along with the
+            // slot it was protecting.
+            store.delete_meta(meta_keys::HELLO_GATE_ENABLED)
+        })
     }
 
     /// Whether unlocking via the platform slot requires the Windows Hello
@@ -799,36 +953,37 @@ impl Vault {
             .is_some())
     }
 
-    /// Turn on the Windows Hello gate. Requires the platform slot to already
-    /// be enabled -- gating an unlock path that doesn't exist is not a
-    /// meaningful setting -- and enrolls a fresh Windows Hello credential via
-    /// `platform::hello_enroll` (triggers the OS enrollment/consent UI).
-    /// This does not change how the VMK is wrapped or unwrapped in any way;
-    /// see `platform::hello`'s module doc for why not.
-    pub fn enable_hello_gate(&mut self) -> Result<()> {
+    /// Whether the Windows Hello gate could be turned on right now. Requires
+    /// the platform slot to already be enabled -- gating an unlock path that
+    /// doesn't exist is not a meaningful setting.
+    pub fn check_hello_gate_allowed(&self) -> Result<()> {
         self.state()?;
         if !self.platform_protection_enabled()? {
             return Err(Error::InvalidInput(
                 "enable platform protection before adding the Windows Hello gate",
             ));
         }
-        platform::hello_enroll()?;
-        self.store.set_meta(meta_keys::HELLO_GATE_ENABLED, &[1u8])?;
         Ok(())
+    }
+
+    /// Turn on the Windows Hello gate, once `platform::hello_enroll` has
+    /// succeeded. This does not change how the VMK is wrapped or unwrapped in
+    /// any way; see `platform::hello`'s module doc for why not.
+    ///
+    /// Enrolling is the caller's step, not this method's, because it waits on
+    /// a prompt the user may leave open. Holding the vault for that long would
+    /// also hold up auto-lock.
+    pub fn enable_hello_gate(&mut self) -> Result<()> {
+        self.check_hello_gate_allowed()?;
+        self.store.set_meta(meta_keys::HELLO_GATE_ENABLED, &[1u8])
     }
 
     /// Turn off the Windows Hello gate. The platform slot itself is
     /// untouched -- unlocking via DPAPI alone still works, exactly as if the
-    /// gate had never been enabled.
+    /// gate had never been enabled. The caller removes the OS credential.
     pub fn disable_hello_gate(&mut self) -> Result<()> {
         self.state()?;
-        // Best-effort: the setting is what actually gates unlock, so a
-        // failure to remove the underlying OS credential (e.g. it was
-        // already removed by the user through Windows' own settings) must
-        // not block turning this vault's requirement off.
-        let _ = platform::hello_forget();
-        self.store.delete_meta(meta_keys::HELLO_GATE_ENABLED)?;
-        Ok(())
+        self.store.delete_meta(meta_keys::HELLO_GATE_ENABLED)
     }
 
     /// Recover the VMK to hand to a new peer during pairing.
@@ -882,6 +1037,50 @@ impl Vault {
     // `sync` itself convert to/from `sync::Fingerprint` at their own
     // boundary.
 
+    /// Whether a peer may be added as a trusted device. Called before any key
+    /// material is sent, so a refusal costs nothing.
+    ///
+    /// Pairing again with a known device is fine. A peer that presents a known
+    /// device's id with a *different* key is not that device, and accepting it
+    /// would silently take over the real one's entry.
+    pub fn check_trusted_device(&self, device_id: &str, fingerprint: &[u8]) -> Result<()> {
+        self.state()?;
+        let plausible = (1..=64).contains(&device_id.len())
+            && device_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !plausible {
+            return Err(Error::InvalidInput("the other device sent an invalid id"));
+        }
+        let impostor = self
+            .store
+            .list_trusted_devices()?
+            .iter()
+            .any(|row| row.device_id == device_id && row.fingerprint != fingerprint);
+        if impostor {
+            return Err(Error::InvalidInput(
+                "a different device is already paired under that id; remove it first",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Note that a sync with the device holding `fingerprint` just finished.
+    pub fn mark_device_synced(&mut self, fingerprint: &[u8]) -> Result<()> {
+        let wanted = hex_encode(fingerprint);
+        let Some(mut device) = self
+            .list_trusted_devices()?
+            .into_iter()
+            .find(|d| d.fingerprint_hex == wanted)
+        else {
+            return Ok(());
+        };
+        device.last_sync_ms = Some(now_ms());
+        let sealed = seal_trusted_device(&device, &self.state()?.keys)?;
+        self.store
+            .update_trusted_device_sealed(&device.device_id, sealed.as_bytes())
+    }
+
     /// Record a newly paired device. The caller has already completed
     /// pairing (SAS confirmed, VMK exchanged if this device was the
     /// receiver) -- this only records the relationship so future sync
@@ -892,11 +1091,17 @@ impl Vault {
         fingerprint: &[u8],
         name: &str,
     ) -> Result<TrustedDevice> {
+        self.check_trusted_device(device_id, fingerprint)?;
         let now = now_ms();
+        // Pairing again keeps the name the user gave the device.
+        let known = self
+            .list_trusted_devices()?
+            .into_iter()
+            .find(|d| d.device_id == device_id);
         let device = TrustedDevice {
             device_id: device_id.to_string(),
             fingerprint_hex: hex_encode(fingerprint),
-            name: name.to_string(),
+            name: known.map_or_else(|| name.to_string(), |d| d.name),
             paired_ms: now,
             last_sync_ms: None,
         };
@@ -911,12 +1116,27 @@ impl Vault {
         let rows = self.store.list_trusted_devices()?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            out.push(open_trusted_device(&row.device_id, &row.sealed, keys)?);
+            // A device whose details are damaged is still trusted by the
+            // transport, so it has to stay on the list where it can be revoked.
+            let device =
+                open_trusted_device(&row.device_id, &row.sealed, keys).unwrap_or_else(|_| {
+                    TrustedDevice {
+                        fingerprint_hex: hex_encode(&row.fingerprint),
+                        name: "Unreadable device".to_string(),
+                        device_id: row.device_id,
+                        paired_ms: row.paired_ms,
+                        last_sync_ms: None,
+                    }
+                });
+            out.push(device);
         }
         Ok(out)
     }
 
     pub fn rename_trusted_device(&mut self, device_id: &str, name: &str) -> Result<TrustedDevice> {
+        if name.len() > model::limits::MAX_NAME {
+            return Err(Error::InvalidInput("device name is too long"));
+        }
         let mut device = self
             .list_trusted_devices()?
             .into_iter()
@@ -991,16 +1211,7 @@ impl Vault {
         let wrapped = Sealed::from_bytes(wrapped_bytes).map_err(|_| Error::AuthenticationFailed)?;
         let vmk = VaultMasterKey::unwrap_from(&platform_kek, &wrapped, KeySlot::Platform)?;
 
-        let keys = VaultKeys::derive_from(&vmk)?;
-        self.purge_expired_tombstones()?;
-        let index = load_index(&self.store, &keys.record)?;
-        self.state = Some(UnlockedState {
-            keys,
-            index,
-            local_device_id: 0,
-            last_hlc: Hlc::ZERO,
-        });
-        Ok(())
+        self.open_with_keys(VaultKeys::derive_from(&vmk)?)
     }
 
     /// See `storage::TOMBSTONE_RETENTION_MS`. A plain `DELETE` against
@@ -1102,12 +1313,45 @@ fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn load_index(store: &Store, record_key: &SymmetricKey) -> Result<Vec<SecretRecord>> {
-    let mut index = Vec::new();
-    for stored in store.list()? {
-        index.push(open_record(&stored, record_key)?);
+/// Whether two project names mean the same project. Case-insensitive for every
+/// script, matching how the UI groups them.
+fn same_project(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Decrypt every live row, returning how many could not be read alongside the
+/// ones that could. Refusing to unlock because one row out of hundreds is
+/// damaged would turn a small loss into a total one.
+fn load_index(store: &Store, record_key: &SymmetricKey) -> Result<(Vec<SecretRecord>, usize)> {
+    let (rows, mut unreadable) = store.list_readable()?;
+    let mut index = Vec::with_capacity(rows.len());
+    for stored in &rows {
+        match open_record(stored, record_key) {
+            Ok(record) => index.push(record),
+            Err(_) => unreadable += 1,
+        }
     }
-    Ok(index)
+    Ok((index, unreadable))
+}
+
+/// Summaries of the conflicts that can be read; one damaged entry must not
+/// hide the rest.
+fn summarise_conflicts(
+    conflicts: Vec<ConflictRecord>,
+    record_key: &SymmetricKey,
+) -> Vec<ConflictSummary> {
+    conflicts
+        .into_iter()
+        .filter_map(|c| {
+            let mut record = open_record(&c.record, record_key).ok()?;
+            let summary = record.summary();
+            record.wipe();
+            Some(ConflictSummary {
+                conflict_id: c.conflict_id,
+                record: summary,
+            })
+        })
+        .collect()
 }
 
 fn now_ms() -> i64 {

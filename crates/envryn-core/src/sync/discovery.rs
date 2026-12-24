@@ -147,10 +147,12 @@ impl Discovery {
         .enable_addr_auto();
 
         let fullname = service.get_fullname().to_string();
-        self.daemon
-            .register(service)
-            .map_err(|_| Error::Internal("could not register mDNS service"))?;
-        self.advertised_fullname = Some(fullname);
+        match self.daemon.register(service) {
+            Ok(()) => self.advertised_fullname = Some(fullname),
+            // Peers can still find this device through the fallback.
+            Err(_) if self.fallback_responder.is_some() => {}
+            Err(_) => return Err(Error::Internal("could not register mDNS service")),
+        }
         Ok(())
     }
 
@@ -256,8 +258,19 @@ fn start_fallback_responder(
     let handle = thread::spawn(move || {
         let mut buffer = [0_u8; FALLBACK_QUERY_LEN];
         while thread_running.load(Ordering::SeqCst) {
-            let Ok((length, source)) = socket.recv_from(&mut buffer) else {
-                continue;
+            let (length, source) = match socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(error) => {
+                    // The read timeout paces this loop. Any other error (the
+                    // network going away) returns at once and would spin it.
+                    if !matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) {
+                        thread::sleep(FALLBACK_POLL);
+                    }
+                    continue;
+                }
             };
             let Some(query) = buffer.get(..length) else {
                 continue;

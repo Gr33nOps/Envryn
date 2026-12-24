@@ -45,6 +45,10 @@ export interface Secret {
   value: string;
   /** Set when a record could not be decrypted, so the row can be flagged rather than silently omitted. */
   damaged?: boolean;
+  /** Whether there are notes to show. Their text is encrypted content, so it needs a reveal. */
+  hasNotes?: boolean;
+  /** When the record last changed, as Unix milliseconds. */
+  updatedMs?: number;
   /**
    * When this credential expires, as Unix milliseconds, or `null`/absent when
    * it does not. Populated from the summary, so it is present on listed rows
@@ -127,3 +131,15 @@ export const categories = {
 };
 
 export const environmentOrder: Environment[] = ["Development", "Staging", "Production", "—"];
+
+/** The words for an environment. "—" is the stored marker for none, not a label. */
+export function environmentLabel(environment: Environment): string {
+  return environment === "—" ? "No environment" : environment;
+}
+
+export type Category = (typeof categories)[keyof typeof categories];
+
+/** Look up a category by the ID in a URL, which can be any text. */
+export function findCategory(id: string): Category | undefined {
+  return Object.hasOwn(categories, id) ? categories[id as keyof typeof categories] : undefined;
+}

@@ -8,6 +8,6 @@ import type { CustomField } from "./CustomField";
  * credentials are inherently multi-field. Modelling them as one blob of text
  * pushes parsing into the UI and makes structured import impossible.
  *
- * Every variant zeroizes on drop.
+ * Every variant can be zeroized; [`SecretRecord::wipe`] is what does it.
  */
 export type SecretPayload = { "kind": "ApiKey", value: string, } | { "kind": "Token", value: string, } | { "kind": "EnvVar", key: string, value: string, } | { "kind": "Database", host: string, port: number, database: string, username: string, password: string, } | { "kind": "Ssh", private_key: string, passphrase: string | null, host: string | null, username: string | null, } | { "kind": "OAuth", client_id: string, client_secret: string, } | { "kind": "Webhook", endpoint: string, secret: string, } | { "kind": "Note", body: string, } | { "kind": "Custom", fields: Array<CustomField>, };

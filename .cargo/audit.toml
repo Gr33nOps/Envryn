@@ -1,0 +1,4 @@
+# Advisories reviewed and accepted for `cargo audit`. The reasoning for each is
+# in deny.toml, which `cargo deny check` reads; keep the two in step.
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]

@@ -2,37 +2,12 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { cva, type VariantProps } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { X, Search, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { buttonVariants } from "./button-styles";
 
 /* ------------------------------------------------------------------ Button */
-
-const buttonVariants = cva(
-  "inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border text-[12.5px] font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-40 active:translate-y-px [&_svg]:size-3.5 [&_svg]:shrink-0",
-  {
-    variants: {
-      variant: {
-        primary:
-          "border-transparent bg-primary text-primary-foreground hover:bg-[var(--primary-hover)] active:bg-[var(--primary-active)]",
-        secondary:
-          "border-border bg-surface text-foreground hover:bg-surface-2 hover:border-border-strong",
-        ghost:
-          "border-transparent bg-transparent text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-        danger:
-          "border-destructive/40 bg-destructive-muted text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive",
-        link: "border-transparent bg-transparent text-primary hover:underline px-0",
-      },
-      size: {
-        sm: "h-6 px-2",
-        md: "h-7 px-2.5",
-        lg: "h-8 px-3",
-        block: "h-8 w-full px-3",
-      },
-    },
-    defaultVariants: { variant: "secondary", size: "md" },
-  },
-);
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
@@ -54,6 +29,7 @@ export function Button({
       type={type}
       className={cn(buttonVariants({ variant, size }), className)}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
     >
       {loading && (
@@ -90,18 +66,26 @@ export function IconButton({
 
 /* ------------------------------------------------------------------- Input */
 
-const FieldLabelContext = React.createContext<string | undefined>(undefined);
+/** Ties whatever control a `Field` holds to its label, and to its hint or error. */
+const FieldContext = React.createContext<{ labelId?: string; messageId?: string }>({});
+
+function useFieldProps(props: React.AriaAttributes) {
+  const { labelId, messageId } = React.useContext(FieldContext);
+  return {
+    "aria-labelledby": props["aria-label"] ? undefined : (props["aria-labelledby"] ?? labelId),
+    "aria-describedby": props["aria-describedby"] ?? messageId,
+  };
+}
 
 export const Input = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; mono?: boolean }
 >(function Input({ className, invalid, mono, ...props }, ref) {
-  const fieldLabelId = React.useContext(FieldLabelContext);
+  const fieldProps = useFieldProps(props);
   return (
     <input
       ref={ref}
       aria-invalid={invalid || undefined}
-      aria-labelledby={props["aria-label"] ? undefined : (props["aria-labelledby"] ?? fieldLabelId)}
       className={cn(
         "h-7 w-full rounded-md border border-input bg-surface px-2 text-[12.5px] text-foreground transition-colors placeholder:text-subtle-foreground hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-45",
         mono && "font-mono text-[12px] tracking-tight",
@@ -109,16 +93,61 @@ export const Input = React.forwardRef<
         className,
       )}
       {...props}
+      {...fieldProps}
     />
   );
 });
 
+export const Textarea = React.forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }
+>(function Textarea({ className, invalid, ...props }, ref) {
+  const fieldProps = useFieldProps(props);
+  return (
+    <textarea
+      ref={ref}
+      aria-invalid={invalid || undefined}
+      spellCheck={false}
+      className={cn(
+        "w-full rounded-md border border-input bg-surface px-2 py-1.5 font-mono text-[12px] placeholder:text-subtle-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25",
+        invalid && "border-destructive focus:border-destructive focus:ring-destructive/25",
+        className,
+      )}
+      {...props}
+      {...fieldProps}
+    />
+  );
+});
+
+/** An error that is about the whole form rather than one field. Announced when it appears. */
+export function FormError({ children }: Readonly<{ children: React.ReactNode }>) {
+  if (!children) return null;
+  return (
+    <p role="alert" className="text-[12px] text-destructive">
+      {children}
+    </p>
+  );
+}
+
 function FieldMessage({
+  id,
   error,
   hint,
-}: Readonly<{ error?: string | undefined; hint?: string | undefined }>) {
-  if (error) return <p className="text-[11px] text-destructive">{error}</p>;
-  if (hint) return <p className="text-[11px] text-subtle-foreground">{hint}</p>;
+}: Readonly<{ id: string; error?: string | undefined; hint?: string | undefined }>) {
+  if (error) {
+    return (
+      <p id={id} role="alert" className="text-[11px] text-destructive">
+        {error}
+      </p>
+    );
+  }
+  if (hint) {
+    return (
+      <p id={id} className="text-[11px] text-subtle-foreground">
+        {hint}
+      </p>
+    );
+  }
   return null;
 }
 
@@ -136,13 +165,19 @@ export function Field({
   className?: string | undefined;
 }>) {
   const labelId = React.useId();
+  const messageId = React.useId();
+  const hasMessage = Boolean(error || hint);
+  const context = React.useMemo(
+    () => (hasMessage ? { labelId, messageId } : { labelId }),
+    [hasMessage, labelId, messageId],
+  );
   return (
     <div className={cn("space-y-1", className)}>
       <div id={labelId} className="block text-[11px] font-medium text-muted-foreground">
         {label}
       </div>
-      <FieldLabelContext.Provider value={labelId}>{children}</FieldLabelContext.Provider>
-      <FieldMessage error={error} hint={hint} />
+      <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
+      <FieldMessage id={messageId} error={error} hint={hint} />
     </div>
   );
 }
@@ -156,6 +191,8 @@ export function SearchField({
     <div className={cn("relative", className)}>
       <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-subtle-foreground" />
       <input
+        type="search"
+        aria-label={props["aria-label"] ?? props.placeholder}
         className="h-7 w-full rounded-md border border-input bg-surface pl-7 pr-14 text-[12.5px] transition-colors placeholder:text-subtle-foreground hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
         {...props}
       />
@@ -173,18 +210,16 @@ export function Select({
   children,
   ...props
 }: Readonly<React.SelectHTMLAttributes<HTMLSelectElement>>) {
-  const fieldLabelId = React.useContext(FieldLabelContext);
+  const fieldProps = useFieldProps(props);
   return (
     <div className="relative">
       <select
-        aria-labelledby={
-          props["aria-label"] ? undefined : (props["aria-labelledby"] ?? fieldLabelId)
-        }
         className={cn(
           "h-7 w-full appearance-none rounded-md border border-input bg-surface px-2 pr-7 text-[12.5px] text-foreground transition-colors hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25",
           className,
         )}
         {...props}
+        {...fieldProps}
       >
         {children}
       </select>
@@ -207,9 +242,9 @@ export function Switch({
       aria-label={label}
       checked={checked}
       onCheckedChange={onCheckedChange}
-      className="h-4 w-7 shrink-0 rounded-full border border-border bg-surface-3 transition-colors data-[state=checked]:border-transparent data-[state=checked]:bg-primary"
+      className="h-6 w-10 shrink-0 rounded-full border border-border bg-surface-3 transition-colors data-[state=checked]:border-transparent data-[state=checked]:bg-primary"
     >
-      <SwitchPrimitive.Thumb className="block size-3 translate-x-0.5 rounded-full bg-foreground/80 transition-transform data-[state=checked]:translate-x-3.5 data-[state=checked]:bg-primary-foreground" />
+      <SwitchPrimitive.Thumb className="block size-4 translate-x-1 rounded-full bg-foreground/80 transition-transform data-[state=checked]:translate-x-5 data-[state=checked]:bg-primary-foreground" />
     </SwitchPrimitive.Root>
   );
 }
@@ -264,8 +299,9 @@ export function Tabs({
           type="button"
           key={i.value}
           onClick={() => onChange(i.value)}
+          aria-pressed={value === i.value}
           className={cn(
-            "-mb-px border-b py-1.5 text-[12.5px] transition-colors",
+            "-mb-px shrink-0 border-b py-1.5 text-[12.5px] transition-colors",
             value === i.value
               ? "border-primary font-medium text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground",
@@ -343,6 +379,8 @@ export function Modal({
   children,
   footer,
   width = "sm:max-w-[420px]",
+  onSubmit,
+  keepOpen = false,
 }: Readonly<{
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -351,7 +389,26 @@ export function Modal({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   width?: string;
+  /** Makes the dialog a form, so Enter works. Give its main button `type="submit"`. */
+  onSubmit?: () => void;
+  /**
+   * Ignore clicks beside the dialog. For dialogs holding typed-in work, which
+   * one stray click would throw away. Escape and Cancel still close them.
+   */
+  keepOpen?: boolean;
 }>) {
+  const content = (
+    <>
+      {children && (
+        <div className="envryn-modal-body min-h-0 overflow-y-auto px-4 py-3.5">{children}</div>
+      )}
+      {footer && (
+        <div className="envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2.5">
+          {footer}
+        </div>
+      )}
+    </>
+  );
   // Android WebView can preserve desktop utility transforms inside a portal
   // even after its responsive styles have switched. Give Android dialogs
   // their geometry directly so a sheet can never be centred half off-screen.
@@ -362,6 +419,9 @@ export function Modal({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
+          onInteractOutside={(event) => {
+            if (keepOpen) event.preventDefault();
+          }}
           style={
             isAndroid
               ? {
@@ -401,19 +461,25 @@ export function Modal({
               <button
                 type="button"
                 aria-label="Close"
-                className="-mr-1 mt-0.5 inline-flex size-5 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
+                className="-mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
             </DialogPrimitive.Close>
           </div>
-          {children && (
-            <div className="envryn-modal-body min-h-0 overflow-y-auto px-4 py-3.5">{children}</div>
-          )}
-          {footer && (
-            <div className="envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2.5">
-              {footer}
-            </div>
+          {onSubmit ? (
+            <form
+              noValidate
+              className="flex min-h-0 flex-auto flex-col"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onSubmit();
+              }}
+            >
+              {content}
+            </form>
+          ) : (
+            content
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -518,7 +584,7 @@ export function PageHeader({
 
 export function SectionLabel({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
+    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
       {children}
     </div>
   );
@@ -590,7 +656,7 @@ export function DetailRow({
 }>) {
   return (
     <div>
-      <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
+      <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
         {label}
       </div>
       <div className={cn("mt-0.5 text-[12.5px]", mono && "font-mono text-[12px]")}>{value}</div>

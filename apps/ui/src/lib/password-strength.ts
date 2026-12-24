@@ -101,7 +101,7 @@ export function estimatePasswordStrength(password: string): PasswordStrengthResu
   bits = Math.max(0, bits);
 
   if (password.length < 12) {
-    suggestions.push("Longer is stronger -- 12+ characters is a good target.");
+    suggestions.push("Longer is stronger. Aim for 12 characters or more.");
   }
   if (charsetSize(password) <= 26) {
     suggestions.push("Mix in numbers, symbols, or uppercase letters.");
