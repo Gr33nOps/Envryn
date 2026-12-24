@@ -12,6 +12,7 @@ import {
   pairingJoinStart,
   vaultCreate,
   vaultStatus,
+  vaultLock,
   vaultUnlock,
   vaultUnlockWithPlatform,
   type PairingFailed,
@@ -96,7 +97,7 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
         },
         onComplete: () => {
           running.current = false;
-          void navigate({ to: "/vault" });
+          void navigate({ to: "/vault", replace: true });
         },
       });
       if (attempt.current !== current) {
@@ -301,6 +302,8 @@ function Unlock() {
     vaultStatus()
       .then((status) => {
         if (cancelled) return;
+        // This screen says the vault is locked, so make sure that is true.
+        if (status.unlocked) void vaultLock().catch(() => undefined);
         setMode(status.exists ? "unlock" : "create");
         setPlatformUnlock(status.platform_protection_enabled);
       })
@@ -319,7 +322,7 @@ function Unlock() {
     setPlatformLoading(true);
     try {
       await vaultUnlockWithPlatform();
-      await navigate({ to: "/vault" });
+      await navigate({ to: "/vault", replace: true });
     } catch (err) {
       setError(
         err instanceof IpcError
@@ -354,7 +357,7 @@ function Unlock() {
       // Clear the password from React state the moment it is no longer needed.
       setValue("");
       setConfirm("");
-      await navigate({ to: "/vault" });
+      await navigate({ to: "/vault", replace: true });
     } catch (err) {
       setError(unlockErrorMessage(err));
     } finally {

@@ -375,6 +375,14 @@ async function installTauriMock(page: Page) {
           return false;
         case "plugin:event|listen":
           return 1;
+        case "plugin:app|register_listener": {
+          const handler = args?.["handler"] as { onmessage: (payload: unknown) => void };
+          Object.assign(window, { __ENVRYN_E2E_BACK__: () => handler.onmessage({}) });
+          return null;
+        }
+        case "plugin:app|exit":
+          Object.assign(window, { __ENVRYN_E2E_EXITED__: true });
+          return null;
         default:
           if (command.startsWith("plugin:")) return null;
           throw { code: "internal", message: `Unhandled E2E command: ${command}`, args };
@@ -1332,4 +1340,49 @@ test("keeps messages on screen and closes the secret panel on another page", asy
   });
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(remove).toHaveCount(0);
+});
+
+test("Android's Back button closes what is open before it leaves", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "desktop-chromium", "Only Android has a Back button");
+  const back = () =>
+    page.evaluate(() =>
+      (window as unknown as { __ENVRYN_E2E_BACK__: () => void }).__ENVRYN_E2E_BACK__(),
+    );
+  const exited = () => page.evaluate(() => "__ENVRYN_E2E_EXITED__" in window);
+
+  await createDisposableVault(page);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a secret" });
+  await dialog.getByPlaceholder("e.g. OPENAI_API_KEY").fill("BACK_KEY");
+  await dialog.getByPlaceholder("Paste secret value").fill("FAKE_BACK_VALUE");
+  await dialog.getByRole("button", { name: "Save secret" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await back();
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^BACK_KEY/ }).click();
+  const panel = page.locator(".secret-panel");
+  await expect(panel).toBeVisible();
+  await back();
+  await expect(panel).toHaveCount(0);
+
+  await navigateFromVault(page, true, "Settings");
+  await back();
+  await expect(page.getByRole("heading", { name: "Secrets", exact: true })).toBeVisible();
+  expect(await exited()).toBe(false);
+
+  await back();
+  await expect.poll(exited).toBe(true);
+});
+
+test("going back from the vault never shows an unlock screen over an open vault", async ({
+  page,
+}) => {
+  await createDisposableVault(page);
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(300);
+  await expect(page.getByLabel("Master password", { exact: true })).toHaveCount(0);
 });

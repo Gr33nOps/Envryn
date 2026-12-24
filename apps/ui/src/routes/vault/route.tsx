@@ -18,6 +18,7 @@ import { useClearVaultCache, useSecrets, useSettings, useVaultStatus } from "@/l
 import { copySecret } from "@/lib/vault-actions";
 import { IpcError, isTauri, syncListenStart, syncListenStop, vaultLock } from "@/lib/ipc";
 import { useAutoSync } from "@/lib/auto-sync";
+import { useBackButton } from "@/lib/back-button";
 import { hiddenByFilePicker, isAndroidClient } from "@/lib/platform";
 
 export const Route = createFileRoute("/vault")({
@@ -193,7 +194,7 @@ function VaultLayout() {
   const finishLocking = React.useCallback(() => {
     clearVaultCache();
     toast("Vault locked");
-    void navigate({ to: "/" });
+    void navigate({ to: "/", replace: true });
   }, [clearVaultCache, navigate]);
 
   const lockVault = React.useCallback(async () => {
@@ -213,6 +214,8 @@ function VaultLayout() {
   const lock = React.useCallback(() => void lockVault(), [lockVault]);
 
   useMobileAutoLock(lock);
+  const closeSecret = React.useCallback(() => select(null), [select]);
+  useBackButton(selected !== null, closeSecret);
 
   // The vault can also lock itself: idle auto-lock (src-tauri/src/autolock.rs)
   // runs entirely in Rust and has no way to call back into React directly, so
