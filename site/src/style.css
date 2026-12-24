@@ -685,6 +685,14 @@ h1 {
   padding-block: clamp(72px, 8vw, 120px);
 }
 
+.download .lead {
+  max-width: 48ch;
+  margin-top: 20px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 .files {
   margin-top: clamp(28px, 4vw, 52px);
   padding: 0;

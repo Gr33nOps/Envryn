@@ -20,6 +20,7 @@ import { isAndroidClient } from "@/lib/platform";
 import { useSettings, useUpdateSettings, useVaultStatus } from "@/lib/use-vault";
 import {
   IpcError,
+  updatesOpen,
   vaultChangePassword,
   vaultDisablePlatformProtection,
   vaultEnablePlatformProtection,
@@ -267,6 +268,14 @@ function Settings() {
     }
   }
 
+  async function checkForUpdates() {
+    try {
+      await updatesOpen();
+    } catch {
+      toast("The website could not be opened. Visit gr33nops.github.io/Envryn");
+    }
+  }
+
   return (
     <div className="min-h-full bg-background">
       <div className="content-wrap content-wrap--narrow">
@@ -362,7 +371,7 @@ function Settings() {
               )}
               <SettingsRow
                 label="Master password"
-                description="Change the password that opens this vault."
+                description="Change the password that opens the vault on this device. Paired devices keep their own."
                 control={
                   <Button size="sm" onClick={() => setChangingPassword(true)}>
                     <KeyRound />
@@ -447,6 +456,15 @@ function Settings() {
                   <span className="text-[12px] text-muted-foreground">
                     Version {__ENVRYN_VERSION__}
                   </span>
+                }
+              />
+              <SettingsRow
+                label="Updates"
+                description="Opens the Envryn website in your browser to compare versions. Envryn itself stays offline."
+                control={
+                  <Button size="sm" onClick={() => void checkForUpdates()}>
+                    Check for updates
+                  </Button>
                 }
               />
             </Group>

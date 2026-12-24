@@ -100,6 +100,7 @@ pub fn run() {
             ipc::conflict_recover,
             ipc::conflict_discard,
             ipc::clipboard_copy,
+            ipc::updates_open,
             ipc::backup_create,
             ipc::backup_restore,
             settings::settings_get,

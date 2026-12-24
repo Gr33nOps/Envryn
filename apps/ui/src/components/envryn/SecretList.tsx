@@ -208,7 +208,6 @@ const SecretRow = React.memo(function SecretRow({
             while screen readers and the Tab key meet a single control. */}
         <button
           type="button"
-          aria-label={`Open ${secret.name} details`}
           aria-expanded={active}
           onClick={() => onSelect(active ? null : secret)}
           className="flex min-w-0 items-center gap-2.5 text-left after:absolute after:inset-0 after:content-['']"

@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the clear command without any pre-configured scope."
         },
         {
+          "description": "Enables the openInBrowser command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-openInBrowser",
+          "markdownDescription": "Enables the openInBrowser command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the openInBrowser command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-openInBrowser",
+          "markdownDescription": "Denies the openInBrowser command without any pre-configured scope."
+        },
+        {
           "description": "Enables the readText command without any pre-configured scope.",
           "type": "string",
           "const": "allow-readText",

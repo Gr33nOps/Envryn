@@ -2,6 +2,14 @@
 
 Notable user-facing changes are recorded here. Envryn follows semantic versioning while the project is in beta.
 
+## Unreleased
+
+- Settings has a Check for updates button. It opens the Envryn website in your browser, which tells you whether you have the newest version. The app itself still makes no web requests.
+- Removing a paired device now explains that the device keeps its copy of the vault, and what to do if it was lost or stolen.
+- Android's Back button now closes an open secret, dialog or menu, then returns to the previous page. It used to jump to the unlock screen while the vault was still open.
+- Changing the master password now says that it applies to this device only.
+- Updated the app framework, interface and networking libraries. Several unmaintained libraries are no longer included.
+
 ## 0.2.1-beta - 2026-12-24
 
 ### Safer

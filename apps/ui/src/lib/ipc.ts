@@ -121,6 +121,9 @@ export const vaultCreate = (password: string) => call<void>("vault_create", { pa
 export const vaultUnlock = (password: string) => call<void>("vault_unlock", { password });
 export const vaultUnlockWithPlatform = () => call<void>("vault_unlock_with_platform");
 export const vaultLock = () => call<void>("vault_lock");
+/** Opens the download page in the browser. The app itself makes no request. */
+export const updatesOpen = () => call<void>("updates_open");
+
 export const vaultChangePassword = (currentPassword: string, newPassword: string) =>
   call<void>("vault_change_password", { currentPassword, newPassword });
 export const vaultEnablePlatformProtection = (password: string) =>

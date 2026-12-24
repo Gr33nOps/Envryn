@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import app.tauri.annotation.Command
@@ -17,6 +19,11 @@ import app.tauri.plugin.Plugin
 @InvokeArg
 class WriteSensitiveTextArgs {
   lateinit var text: String
+}
+
+@InvokeArg
+class OpenInBrowserArgs {
+  lateinit var url: String
 }
 
 @TauriPlugin
@@ -38,6 +45,21 @@ class SensitiveClipboardPlugin(private val activity: Activity) : Plugin(activity
 
     manager.setPrimaryClip(clip)
     invoke.resolve()
+  }
+
+  @Command
+  fun openInBrowser(invoke: Invoke) {
+    val uri = Uri.parse(invoke.parseArgs(OpenInBrowserArgs::class.java).url)
+    if (uri.scheme != "https") {
+      invoke.reject("Only https addresses can be opened")
+      return
+    }
+    try {
+      activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+      invoke.resolve()
+    } catch (_: android.content.ActivityNotFoundException) {
+      invoke.reject("No browser is available")
+    }
   }
 
   @Command

@@ -128,6 +128,23 @@ if (main && other) {
   }
 }
 
+/* Settings > Check for updates opens this page with #installed=<version>. A
+   browser keeps that part of the address to itself. */
+
+const answer = document.querySelector("[data-installed]");
+const installed = location.hash.match(/^#installed=(\d+)\.(\d+)\.(\d+)$/);
+if (answer && installed) {
+  const have = installed.slice(1).map(Number);
+  const latest = answer.dataset.installed.split(".").map(Number);
+  const at = latest.findIndex((part, index) => part !== have[index]);
+  const behind = at >= 0 && latest[at] > have[at];
+  answer.textContent = behind
+    ? `You have ${have.join(".")}. Download the new version and install it over the old one. Your vault stays in place.`
+    : `You have ${have.join(".")}, the newest version. There is nothing to install.`;
+  answer.hidden = false;
+  document.getElementById("download").scrollIntoView({ behavior: "instant" });
+}
+
 for (const button of document.querySelectorAll("[data-copy]")) {
   if (!navigator.clipboard) continue;
   button.hidden = false;

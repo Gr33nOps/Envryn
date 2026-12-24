@@ -66,6 +66,16 @@ pub(crate) fn clipboard_test_lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[cfg(test)]
+mod browser_tests {
+    #[test]
+    fn only_https_addresses_can_be_opened() {
+        for target in ["http://example.com", "file:///C:/x.exe", "calc.exe", ""] {
+            assert!(super::open_in_browser(target).is_err(), "{target}");
+        }
+    }
+}
+
 #[cfg(all(test, windows))]
 mod clipboard_tests {
     use super::*;

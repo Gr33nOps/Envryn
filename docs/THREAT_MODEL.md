@@ -57,6 +57,7 @@ Stated plainly, because a threat model that claims to cover everything is not cr
 - **Coercion.** Envryn has no duress mode in v1.
 - **Provider-side compromise.** Envryn never contacts providers and cannot know a key was
   revoked or leaked elsewhere. It must never claim otherwise (spec section 26).
+- **Taking secrets back from a device you once paired.** See section 7.
 
 ---
 
@@ -89,7 +90,7 @@ Stated plainly, because a threat model that claims to cover everything is not cr
 | **S-02** | Active MITM during sync | Mutual TLS with pinned fingerprints | None - an unpinned certificate fails the handshake |
 | **S-03** | MITM during **pairing** | SPAKE2 over the typed 6-digit code, then a user-confirmed SAS over a transcript covering both identities | A user who confirms without comparing the digits. UI makes comparison the explicit action. |
 | **S-04** | Brute-forcing a short pairing code | SPAKE2 gives one online guess per attempt; sessions single-use, 120 s expiry | Negligible |
-| **S-05** | Revoked device continues syncing | Verifier consults `trusted_devices` **during the handshake** | None - connection fails, not an app-layer check |
+| **S-05** | Revoked device continues syncing | Verifier consults `trusted_devices` **during the handshake** | The connection fails, but the device keeps what it already has. See "What revoking a device does not do" below |
 | **S-06** | Replay of captured sync traffic | TLS 1.3 anti-replay; HLC ordering rejects stale writes | None significant |
 | **S-07** | Malicious peer sends malformed records | Strict schema validation; AEAD verification before any parse | Denial of service against the sync session only |
 | **S-08** | Rogue device discovered on LAN and trusted | Discovery grants zero trust; pairing requires physical SAS confirmation | User pairs with an attacker's device deliberately |
@@ -101,11 +102,18 @@ mechanism lives in `envryn_core::sync` is exercised by a real test over real loo
 TCP/TLS - mutual TLS handshake success/rejection/revocation (`sync::transport`), SPAKE2
 and ECDH pairing convergence and MITM-produces-different-SAS (`sync::pairing`,
 `sync::handshake`), and full manifest-exchange sync convergence between two independent
-`Store`s (`sync::protocol`). What is **not** exercised is the interactive, two-human,
-two-physical-device flow the Tauri IPC layer (`src-tauri/src/sync.rs`) drives on top of
-those primitives - there is no second physical machine in this development environment.
-The background-thread pairing state machine there has been reviewed carefully but should
-be treated as unverified in practice until it has run against a second real device.
+`Store`s (`sync::protocol`). The interactive
+flow that `src-tauri/src/sync.rs` drives on top of those primitives has been run by hand for 0.2.1:
+pairing and two-way sync between two devices running 0.2.1, and between Windows 0.2.1 and Android
+0.1.10. It has **not** been run between two physical Windows PCs, and it has no automated test.
+
+**What revoking a device does not do.** Every paired device holds a full copy of the vault and
+its own wrapped copy of the same vault master key (VMK). Revoking ends future sync. It cannot erase
+that copy, and the VMK is not replaced, so whoever can unlock the revoked device can still read
+every secret it had. That key would also open a vault file later stolen from a remaining device.
+Changing the master password rewraps the VMK on one device and does not change this either. The
+real remedy after losing a device is to replace the credentials themselves, and the confirmation
+dialog says so. To replace the VMK as well, create a new vault and add the new credentials to it.
 
 **Pairing rendezvous is address-carried, not discovery-assisted.** The design in this
 document describes discovery (mDNS) as separate from pairing; in the implementation, the
@@ -149,8 +157,8 @@ the largest such surface (the inference runtime, tokenizer, and model loader) fr
 Each of these is testable, and each has a test:
 
 - Secrets are encrypted on your devices. - *Crypto suite; disk inspection*
-- Devices synchronise directly after explicit pairing. - *Two-vault integration test over real loopback TLS (`sync::protocol::two_vaults_converge_over_real_tls`); not yet verified against two physical devices - see section 7's verification-scope note*
-- No cloud vault, no account, no telemetry, and no HTTP requests at all. - *No live deny-all-egress firewall test exists; structurally true via `deny.toml` (bans `ureq`/`reqwest`/`hyper`/`curl`/`sentry`* workspace-wide) and `.semgrep/network-egress.yml` (flags any HTTP client call), both passing with 0 findings - the only network-capable code path is `sync` (LAN-only, mutually authenticated)*
+- Devices synchronise directly after explicit pairing. - *Two-vault integration test over real loopback TLS (`sync::protocol::two_vaults_converge_over_real_tls`). Also exercised between a Windows PC and Android (emulator and phone) for 0.2.1*
+- No cloud vault, no account, no telemetry, and no HTTP requests at all. The update button hands a fixed address to the user's browser. - *No live deny-all-egress firewall test exists; structurally true via `deny.toml` (bans `ureq`/`reqwest`/`hyper`/`curl`/`sentry`* for Windows and Android, except `reqwest` inside Tauri, which only Android development builds use) and `.semgrep/network-egress.yml` (flags any HTTP client call), both passing with 0 findings - the only network-capable code path is `sync` (LAN-only, mutually authenticated)*
 - Type and name suggestions never leave the device. - *They are deterministic string rules in `envryn_core::classify`, with unit tests for recognised values and for "Unknown"; there is no model and no network path to send anything to*
 
 Envryn does **not** claim: protection against malware on an unlocked device, immunity to

@@ -45,6 +45,14 @@ export default defineConfig({
     // Matches the WebView2 / Android WebView floor from ARCHITECTURE.md.
     target: ["chrome105", "safari13"],
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        // React is a third of the startup code and changes only on upgrades.
+        codeSplitting: {
+          groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
   },
 
   test: {
@@ -54,10 +62,6 @@ export default defineConfig({
     setupFiles: ["./src/test-setup.ts"],
     coverage: {
       provider: "v8",
-      // lcov is what SonarQube's generic JS/TS coverage import reads
-      // (sonar.javascript.lcov.reportPaths in sonar-project.properties);
-      // text is just for a human glancing at local `npm run test:coverage`
-      // output.
       reporter: ["lcov", "text"],
       include: ["src/**/*.{ts,tsx}"],
       exclude: [

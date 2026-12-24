@@ -38,7 +38,7 @@ Use this checklist for every public beta. The detailed commands and rationale li
 - [ ] npm audit reports no vulnerability at the release threshold.
 - [ ] OSV-Scanner reports no vulnerability in shipped dependency graphs.
 - [ ] `cargo-audit` and `cargo-deny` pass with only documented reviewed exceptions.
-- [ ] CodeQL and SonarQube Cloud pass on the release commit.
+- [ ] CodeQL passes on the release commit.
 - [ ] Any APK scan findings have been reviewed.
 
 ## Build artifacts
@@ -56,8 +56,8 @@ Use this checklist for every public beta. The detailed commands and rationale li
 
 - [ ] The release commit is pushed to `main`.
 - [ ] All required GitHub checks pass.
-- [ ] A signed annotated `v<version>-beta` tag points to the verified commit.
-- [ ] The GitHub release is marked as a prerelease.
+- [ ] A signed annotated `v<version>` tag points to the verified commit.
+- [ ] The website shows the new version and its download links work.
 - [ ] Release notes explain the user-facing changes and limitations.
 - [ ] Every expected asset is uploaded exactly once.
 - [ ] GitHub artifact attestations exist for CI-built Windows installers and the checksum manifest.

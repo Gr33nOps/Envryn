@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-openInBrowser"
+description = "Enables the openInBrowser command without any pre-configured scope."
+commands.allow = ["openInBrowser"]
+
+[[permission]]
+identifier = "deny-openInBrowser"
+description = "Denies the openInBrowser command without any pre-configured scope."
+commands.deny = ["openInBrowser"]

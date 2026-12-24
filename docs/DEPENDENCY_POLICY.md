@@ -78,19 +78,13 @@ their own commits so a regression bisects cleanly rather than hiding inside a fe
 | No HTTP client anywhere | Semgrep rule + `deny.toml` |
 | No telemetry endpoints in the bundle | Egress test + string scan |
 
-**Status as of Phase 4 (M22): every row above is a real, working, manually-run check - none of
-them run in CI, because no CI pipeline exists in this repo yet** (`ARCHITECTURE.md` section 9).
-Concretely: `deny.toml` exists at the repo root and `cargo deny check` exits 0 (advisories, bans,
-licenses, and sources all pass; the "known vulnerabilities" row is covered by `cargo deny check`'s
-own advisories sub-check rather than a separate `cargo audit` invocation, since both read the
-same RUSTSEC database - `cargo audit` was also run standalone and confirms the same 18
-already-reviewed findings). The Semgrep rule is real and lives at
-`.semgrep/network-egress.yml`, verified to have zero findings against the current codebase and to
-correctly catch synthetic violations of both `ureq`- and `reqwest`-shaped network calls.
-"No telemetry endpoints in the bundle" has no dedicated check beyond `deny.toml`'s ban on
-`sentry`/`sentry-core` and the `npm`-side dependency review in section 4 - no separate egress
-test or string scan exists. `npm audit` was not run in this pass (no npm dependency changed in
-Phase 4).
+All of these run in `.github/workflows/ci.yml` on every pull request and on `main`, except the last
+row. "No telemetry endpoints in the bundle" rests on `deny.toml`'s ban on `sentry`/`sentry-core` and
+the review in section 4; there is no separate egress test or string scan. `npm audit` runs in the
+local gate (`npm run security:scan`), and OSV-Scanner covers both lockfiles in CI.
+
+Dependabot opens at most one grouped pull request a month for each ecosystem. Major versions are
+upgraded by hand.
 
 ---
 

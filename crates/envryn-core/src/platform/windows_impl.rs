@@ -31,8 +31,9 @@ use windows::Win32::System::RemoteDesktop::{
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, SetWindowDisplayAffinity, SetWindowLongPtrW, GWLP_WNDPROC,
+    CallWindowProcW, SetWindowDisplayAffinity, SetWindowLongPtrW, GWLP_WNDPROC, SW_SHOWNORMAL,
     WDA_EXCLUDEFROMCAPTURE, WM_WTSSESSION_CHANGE, WNDPROC, WTS_SESSION_LOCK,
 };
 use zeroize::Zeroizing;
@@ -315,6 +316,36 @@ pub fn clear_clipboard() -> Result<()> {
         let _guard = ClipboardGuard;
         EmptyClipboard().map_err(|_| Error::Internal("clipboard unavailable"))?;
         Ok(())
+    }
+}
+
+/// Open a web page in the user's default browser.
+///
+/// Envryn itself makes no request. Only `https://` is accepted, because the
+/// shell would otherwise run whatever a path or another scheme points at.
+#[allow(unsafe_code)]
+pub fn open_in_browser(url: &str) -> Result<()> {
+    if !url.starts_with("https://") {
+        return Err(Error::PlatformUnavailable);
+    }
+    let url = HSTRING::from(url);
+    // SAFETY: every pointer is either null or a NUL-terminated string that
+    // outlives the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            &url,
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented contract: a value above 32 means success.
+    if result.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(Error::PlatformUnavailable)
     }
 }
 

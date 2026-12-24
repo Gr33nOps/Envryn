@@ -18,6 +18,7 @@ import { useClearVaultCache, useSecrets, useSettings, useVaultStatus } from "@/l
 import { copySecret } from "@/lib/vault-actions";
 import { IpcError, isTauri, syncListenStart, syncListenStop, vaultLock } from "@/lib/ipc";
 import { useAutoSync } from "@/lib/auto-sync";
+import { useBackButton } from "@/lib/back-button";
 import { hiddenByFilePicker, isAndroidClient } from "@/lib/platform";
 
 export const Route = createFileRoute("/vault")({
@@ -30,7 +31,7 @@ function TopBar({ onSearch }: Readonly<{ onSearch: () => void }>) {
       <Wordmark className="mobile-wordmark" size={25} />
       <button
         type="button"
-        aria-label="Search the vault"
+        aria-keyshortcuts="Control+K"
         className="topbar-search group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2 md:max-w-[420px]"
         onClick={onSearch}
       >
@@ -193,7 +194,7 @@ function VaultLayout() {
   const finishLocking = React.useCallback(() => {
     clearVaultCache();
     toast("Vault locked");
-    void navigate({ to: "/" });
+    void navigate({ to: "/", replace: true });
   }, [clearVaultCache, navigate]);
 
   const lockVault = React.useCallback(async () => {
@@ -213,6 +214,8 @@ function VaultLayout() {
   const lock = React.useCallback(() => void lockVault(), [lockVault]);
 
   useMobileAutoLock(lock);
+  const closeSecret = React.useCallback(() => select(null), [select]);
+  useBackButton(selected !== null, closeSecret);
 
   // The vault can also lock itself: idle auto-lock (src-tauri/src/autolock.rs)
   // runs entirely in Rust and has no way to call back into React directly, so

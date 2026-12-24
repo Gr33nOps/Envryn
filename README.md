@@ -56,6 +56,7 @@ The gallery uses fabricated metadata created by the repeatable screenshot test. 
 - Suggest a secret's type and name from built-in rules for 70+ key formats (`sk_live_...` becomes a Stripe API key named `STRIPE_SECRET_KEY`), and say "Unknown" instead of guessing
 - Drag a `.env` file onto the app, or import it straight into a project
 - Set expiration dates and see which secrets are expiring or expired
+- Check for a new version from Settings, through your own browser
 - Delete a project together with its secrets
 - Pair Windows and Android devices with a human-verified code
 - Sync encrypted records directly over the local network, automatically while both apps are open
@@ -75,13 +76,13 @@ Envryn uses:
 - Windows DPAPI for optional platform protection
 - Android screenshot blocking, backup blocking, and sensitive clipboard labels
 
-Security claims are backed by unit tests, integration tests, browser journeys, accessibility checks, fuzz targets, CodeQL, SonarQube Cloud, Semgrep, Gitleaks, OSV-Scanner, `cargo-audit`, `cargo-deny`, and npm audit.
+Security claims are backed by unit tests, integration tests, browser journeys, accessibility checks, fuzz targets, CodeQL, Semgrep, Gitleaks, OSV-Scanner, `cargo-audit`, `cargo-deny`, and npm audit.
 
 Start with the [threat model](docs/THREAT_MODEL.md), [cryptography notes](docs/CRYPTOGRAPHY.md), and [security testing guide](docs/SECURITY_TESTING.md). To report a vulnerability, read the [security policy](.github/SECURITY.md) and use GitHub private vulnerability reporting.
 
 ## Install
 
-Download the newest beta from [GitHub Releases](https://github.com/Gr33nOps/Envryn/releases).
+Download the newest version from the [Envryn website](https://gr33nops.github.io/Envryn/#download) or [GitHub Releases](https://github.com/Gr33nOps/Envryn/releases).
 
 ### Windows
 
@@ -110,9 +111,9 @@ Compare the result with the matching entry in the release's `SHA256SUMS.txt`. Re
 
 ## Update or uninstall
 
-Envryn does not update itself during the beta. Download a newer installer from this repository and install it over the existing version. Your vault is stored separately and remains in place.
+Envryn does not update itself. **Settings > Check for updates** opens the website, which tells you whether a newer version exists. Install it over the existing version and your vault remains in place.
 
-Uninstalling the app does not delete your vault. This protects users from losing secrets during an uninstall or reinstall.
+Uninstalling on Windows does not delete your vault. On Android it does, so make a backup first.
 
 To remove the Windows vault data too:
 
@@ -184,8 +185,9 @@ Read [the architecture guide](docs/ARCHITECTURE.md) for data flows and design de
 Envryn is in beta. The core vault, backup, sync protocol, Windows app, and Android app are functional and tested. Important limitations remain:
 
 - Windows installers do not have a trusted publisher signature yet.
-- Android has less physical-device coverage than Windows.
+- Android has less physical-device coverage than Windows, and unlocks with the master password only.
 - There is no automatic updater.
+- Removing a paired device stops sync but cannot erase the copy that device already has.
 - The project has completed an internal security review, not an independent audit.
 
 If you find a bug, [open an issue](https://github.com/Gr33nOps/Envryn/issues/new/choose). If you want to help, read [CONTRIBUTING.md](CONTRIBUTING.md).
