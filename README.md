@@ -9,7 +9,7 @@
 Keep API keys, tokens, database credentials, SSH keys, and secure notes encrypted on your own devices. No account. No cloud vault. No telemetry.
 
 [![CI](https://github.com/Gr33nOps/Envryn/actions/workflows/ci.yml/badge.svg)](https://github.com/Gr33nOps/Envryn/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/Gr33nOps/Envryn/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/Gr33nOps/Envryn/security/code-scanning)
+[![CodeQL](https://github.com/Gr33nOps/Envryn/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/Gr33nOps/Envryn/actions/workflows/github-code-scanning/codeql)
 [![Latest release](https://img.shields.io/github/v/release/Gr33nOps/Envryn?label=release&color=16b364)](https://github.com/Gr33nOps/Envryn/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-supported-0a84ff)](#install)
@@ -190,7 +190,7 @@ Envryn 1.0 is the first stable release, for Windows and Android. Know these limi
 - Removing a paired device stops sync but cannot erase the copy that device already has.
 - The project has completed an internal security review, not an independent audit.
 
-If you find a bug, [open an issue](https://github.com/Gr33nOps/Envryn/issues/new/choose). If you want to help, read [CONTRIBUTING.md](CONTRIBUTING.md).
+If you find a bug, [open an issue](https://github.com/Gr33nOps/Envryn/issues/new/choose). For questions, use [Discussions](https://github.com/Gr33nOps/Envryn/discussions). If you want to help, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Support the project
 

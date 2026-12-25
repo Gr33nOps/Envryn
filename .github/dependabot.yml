@@ -1,7 +1,7 @@
 version: 2
 # One grouped pull request a month for each ecosystem. Major versions are
 # upgraded by hand, because they need review. Security updates are not limited
-# by these rules.
+# by these rules, but they are grouped too.
 updates:
   - package-ecosystem: cargo
     directory: /
@@ -10,6 +10,9 @@ updates:
     open-pull-requests-limit: 1
     groups:
       rust:
+        patterns: ["*"]
+      rust-security:
+        applies-to: security-updates
         patterns: ["*"]
     ignore:
       - dependency-name: "*"
@@ -23,6 +26,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -34,4 +40,7 @@ updates:
     open-pull-requests-limit: 1
     groups:
       actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
         patterns: ["*"]
