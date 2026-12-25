@@ -17,7 +17,7 @@ Do not attach a vault database, backup, master password, recovery code, API key,
 
 ## Ideas and questions
 
-Use the feature request template for product ideas. Keep each request focused on one problem so it can be discussed and tracked clearly.
+Ask questions in [Discussions](https://github.com/Gr33nOps/Envryn/discussions). Use the feature request template for product ideas. Keep each request focused on one problem so it can be discussed and tracked clearly.
 
 ## Security issues
 
