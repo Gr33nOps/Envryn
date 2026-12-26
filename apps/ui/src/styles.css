@@ -5,20 +5,46 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Envryn design system — restrained dark desktop utility.
+ * The phone layout. Some Android WebView versions report a wide layout
+ * viewport even on a phone, so a touch-first screen counts as well as a narrow
+ * one. `PHONE_QUERY` in lib/platform.ts and the block below use the same rule.
+ */
+@custom-variant phone {
+  @media (max-width: 767px), (pointer: coarse) and (max-width: 1024px) {
+    @slot;
+  }
+}
+
+/*
+ * Envryn design system. Everything sits on the brand's pine green, and the
+ * bright green of the mark is kept for the one thing to press or the place you
+ * are. Text sizes and control heights are variables, so a component is written
+ * once and comes out right on a PC and on a phone.
  */
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
 
   --font-sans: var(--font-ui);
   --font-mono: var(--font-code);
 
+  --text-xs: var(--size-xs);
+  --text-xs--line-height: 1.4;
+  --text-sm: var(--size-sm);
+  --text-sm--line-height: 1.45;
+  --text-base: var(--size-base);
+  --text-base--line-height: 1.4;
+  --text-lg: var(--size-lg);
+  --text-lg--line-height: 1.25;
+  --text-xl: var(--size-xl);
+  --text-xl--line-height: 1.12;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-chrome: var(--chrome);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
@@ -27,6 +53,8 @@
   --color-popover: var(--surface-2);
   --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-muted: var(--primary-muted);
   --color-secondary: var(--surface-2);
@@ -44,56 +72,81 @@
   --color-info: var(--info);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --color-brand-border: var(--brand-border);
   --color-input: var(--input);
   --color-ring: var(--ring);
 }
 
 :root {
-  --radius: 7px;
-  --font-ui: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  color-scheme: dark;
+
+  --radius: 6px;
+  --font-ui: "Archivo", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
 
-  --background: oklch(0.135 0.004 155);
-  --surface: oklch(0.18 0.003 155);
-  --surface-2: oklch(0.22 0.004 155);
-  --surface-3: oklch(0.265 0.005 155);
+  --size-xs: 12px;
+  --size-sm: 13px;
+  --size-base: 14px;
+  --size-lg: 19px;
+  --size-xl: 30px;
 
-  --foreground: oklch(0.968 0.003 155);
-  --muted-foreground: oklch(0.76 0.005 155);
-  --subtle-foreground: oklch(0.62 0.005 155);
+  /* Heights of buttons and fields, and of the small ones inside rows. */
+  --control: 32px;
+  --control-sm: 28px;
+  --header: 56px;
+  --toolbar: 48px;
+  --row: 44px;
+  --gutter: 20px;
 
-  --border: oklch(0.255 0.005 155);
-  --border-strong: oklch(0.34 0.006 155);
-  --input: oklch(0.245 0.005 155);
+  /* The brand's pine is #04291a. The app sits just below it. */
+  --chrome: #031a11;
+  --background: #062116;
+  --surface: #0a2b1d;
+  --surface-2: #103626;
+  --surface-3: #184532;
 
-  /* Brand green — sampled from the Envryn mark (#00B24C) */
-  --primary: oklch(0.652 0.176 149.5);
-  --primary-hover: oklch(0.705 0.176 149.5);
-  --primary-active: oklch(0.588 0.166 149.5);
-  --primary-foreground: oklch(0.06 0.01 155);
-  --primary-muted: oklch(0.652 0.176 149.5 / 12%);
-  --brand-border: oklch(0.652 0.176 149.5 / 26%);
+  --foreground: #ecf6f0;
+  --muted-foreground: #b1cabd;
+  --subtle-foreground: #94b3a3;
 
-  --destructive: oklch(0.638 0.196 24);
-  --destructive-foreground: oklch(0.98 0.002 260);
-  --destructive-muted: oklch(0.638 0.196 24 / 9%);
-  --success: oklch(0.7 0.15 152);
-  --warning: oklch(0.79 0.135 78);
-  --info: oklch(0.68 0.11 240);
+  --border: #1a4030;
+  --border-strong: #33604c;
+  --input: #55806c;
 
-  --ring: oklch(0.652 0.176 149.5);
+  /* Brand green, sampled from the Envryn mark. */
+  --primary: #00b24c;
+  --primary-hover: #14c661;
+  --primary-active: #00a044;
+  --primary-foreground: #04291a;
+  --primary-muted: rgb(0 178 76 / 20%);
+
+  --destructive: #ff9384;
+  --destructive-foreground: #2b0a05;
+  --destructive-muted: rgb(255 147 132 / 12%);
+  --success: #3ed582;
+  --warning: #ffc247;
+  --info: #86c8f5;
+
+  --ring: #3ed582;
 }
 
-/* Rows far off screen are not laid out or painted, which keeps a vault of a
-   thousand secrets quick. They stay in the page for find and screen readers. */
-.secret-list-item {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
+@media (max-width: 767px), (pointer: coarse) and (max-width: 1024px) {
+  :root {
+    --radius: 10px;
+    --size-xs: 13px;
+    --size-sm: 15px;
+    --size-base: 16px;
+    --size-lg: 21px;
+    --size-xl: 30px;
+    --control: 48px;
+    --control-sm: 44px;
+    --row: 68px;
+    --gutter: 16px;
+  }
 }
 
 @media (forced-colors: active) {
   :root {
+    --chrome: Canvas;
     --background: Canvas;
     --surface: Canvas;
     --surface-2: Canvas;
@@ -103,13 +156,12 @@
     --subtle-foreground: CanvasText;
     --border: ButtonBorder;
     --border-strong: ButtonText;
-    --input: Field;
+    --input: ButtonBorder;
     --primary: LinkText;
     --primary-hover: LinkText;
     --primary-active: LinkText;
     --primary-foreground: Canvas;
     --primary-muted: Canvas;
-    --brand-border: LinkText;
     --destructive: LinkText;
     --destructive-foreground: Canvas;
     --destructive-muted: Canvas;
@@ -146,20 +198,31 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: var(--size-sm);
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
     overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   ::selection {
-    background: var(--primary-muted);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
-    border-radius: 4px;
+  }
+
+  /* The browser's own clear button is blue and ignores the theme. */
+  ::-webkit-search-cancel-button {
+    appearance: none;
   }
 
   ::-webkit-scrollbar {
@@ -167,955 +230,83 @@
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: var(--surface-3);
+    background: var(--border-strong);
     border: 3px solid transparent;
     background-clip: content-box;
     border-radius: 8px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--border-strong);
+    background: var(--input);
     background-clip: content-box;
   }
+}
+
+/* The website's heading style: Archivo, wide and heavy. */
+@utility heading {
+  font-weight: 750;
+  font-stretch: 114%;
+  letter-spacing: -0.015em;
 }
 
 @utility kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
   height: 18px;
   padding: 0 5px;
   border-radius: 4px;
-  border: 1px solid var(--border);
   background: var(--surface-2);
-  color: var(--subtle-foreground);
-  font-family: var(--font-code);
-  font-size: 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
   line-height: 1;
+  white-space: nowrap;
 }
 
-/* Envryn product shell --------------------------------------------------- */
-
-@layer components {
-  .content-wrap {
-    width: 100%;
-    min-height: 100%;
-    max-width: 1480px;
-    margin: 0 auto;
-    padding: 0 28px 42px;
-  }
-
-  .page-hero {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 22px 0 18px;
-  }
-
-  .eyebrow {
-    color: var(--subtle-foreground);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.13em;
-    line-height: 1.2;
-    text-transform: uppercase;
-  }
-
-  .count-pill {
-    display: inline-flex;
-    min-width: 22px;
-    height: 19px;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--muted-foreground);
-    font-family: var(--font-code);
-    font-size: 10px;
-  }
-
-  .filter-select {
-    height: 28px;
-    appearance: none;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--muted-foreground);
-    padding: 0 26px 0 10px;
-    font-size: 11.5px;
-    outline: none;
-    transition:
-      border-color 140ms ease,
-      background-color 140ms ease;
-  }
-
-  .filter-select:hover,
-  .filter-select:focus {
-    border-color: var(--border-strong);
-    background: var(--surface-2);
-    color: var(--foreground);
-  }
-
-  .metric-card {
-    isolation: isolate;
-    min-height: 142px;
-    background: linear-gradient(
-      145deg,
-      color-mix(in oklab, var(--surface) 96%, white),
-      var(--surface)
-    );
-    transition:
-      transform 180ms var(--ease-out),
-      border-color 180ms var(--ease-out),
-      box-shadow 180ms var(--ease-out);
-  }
-
-  .metric-card:hover {
-    border-color: var(--border-strong);
-    box-shadow: 0 16px 32px -26px rgb(0 0 0 / 90%);
-    transform: translateY(-2px);
-  }
-
-  .metric-card-glow {
-    position: absolute;
-    right: -16px;
-    bottom: -24px;
-    z-index: -1;
-    width: 96px;
-    height: 72px;
-    border-radius: 999px;
-    background: radial-gradient(circle, var(--primary-muted), transparent 68%);
-    opacity: 0;
-    transition: opacity 180ms ease;
-  }
-
-  .metric-card:hover .metric-card-glow {
-    opacity: 1;
-  }
-
-  .quick-action {
-    min-height: 67px;
-  }
-
-  .workspace-card {
-    box-shadow: 0 8px 20px -18px rgb(0 0 0 / 95%);
-  }
-
-  .workspace-avatar,
-  .topbar-avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(145deg, var(--primary), oklch(0.48 0.13 149.5));
-    color: var(--primary-foreground);
-    font-weight: 700;
-  }
-
-  .workspace-avatar {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    font-size: 12px;
-  }
-
-  .topbar-avatar {
-    width: 25px;
-    height: 25px;
-    border-radius: 999px;
-    font-size: 9px;
-    letter-spacing: -0.02em;
-  }
-
-  .window-action {
-    display: inline-flex;
-    width: 26px;
-    height: 26px;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    color: var(--subtle-foreground);
-    transition:
-      color 140ms ease,
-      background-color 140ms ease,
-      border-color 140ms ease;
-  }
-
-  .window-action:hover {
-    border-color: var(--border);
-    background: var(--surface-2);
-    color: var(--foreground);
-  }
-
-  .app-chrome {
-    background-image: linear-gradient(
-      90deg,
-      rgb(0 178 76 / 4%),
-      transparent 30%,
-      transparent 70%,
-      rgb(74 138 255 / 3%)
-    );
-  }
-
-  .titlebar {
-    box-shadow: 0 10px 24px -24px rgb(0 0 0 / 90%);
-  }
+/* Rows far off screen are not laid out or painted, which keeps a vault of a
+   thousand secrets quick. They stay in the page for find and screen readers. */
+.secret-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--row);
 }
 
-/* Mobile product shell -------------------------------------------------- */
+.scrollbar-none {
+  scrollbar-width: none;
+}
 
-.mobile-wordmark,
-.mobile-bottom-nav,
-.mobile-more-drawer,
-.mobile-category-filter {
+.scrollbar-none::-webkit-scrollbar {
   display: none;
 }
 
-/*
- * Some Android WebView versions report a wide layout viewport even on a
- * phone. Pairing the width check with the primary input catches those
- * devices, so they receive the phone layout instead of clipped desktop UI.
- */
+/* Sonner brings its own font and, on phones, its own idea of the edges. */
+[data-sonner-toaster] {
+  font-family: var(--font-ui) !important;
+}
+
 @media (max-width: 767px), (pointer: coarse) and (max-width: 1024px) {
-  :root {
-    --mobile-topbar-height: 58px;
-    --mobile-nav-height: 72px;
-    --radius: 10px;
-  }
-
-  body {
-    font-size: 14px;
-    overscroll-behavior: none;
-  }
-
-  .desktop-titlebar,
-  .app-sidebar {
-    display: none;
-  }
-
-  .app-frame {
-    height: 100dvh;
-  }
-
-  .vault-topbar {
-    position: relative;
-    z-index: 20;
-    height: calc(var(--mobile-topbar-height) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 16px 0;
-    background: color-mix(in oklab, var(--background) 92%, transparent);
-    backdrop-filter: blur(18px);
-  }
-
-  .mobile-wordmark {
-    display: flex;
-    flex: 1;
-  }
-
-  .topbar-search {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 42px;
-    justify-content: center;
-    border-radius: 999px;
-    padding: 0;
-    background: var(--surface-2);
-  }
-
-  /* Hidden from view only, so the button keeps its name. */
-  .topbar-search > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .topbar-search > .kbd {
-    display: none;
-  }
-
-  .topbar-search svg {
-    width: 18px;
-    height: 18px;
-  }
-
-  .content-wrap,
-  .content-wrap--narrow {
-    min-height: 100%;
-    padding: 0 16px calc(var(--mobile-nav-height) + 34px + env(safe-area-inset-bottom));
-  }
-
-  .page-hero {
-    align-items: stretch;
-    gap: 16px;
-    padding: 20px 0 16px;
-  }
-
-  .page-hero .breadcrumb {
-    display: none;
-  }
-
-  .page-hero h1,
-  .page-hero h1.mt-3 {
-    margin-top: 0;
-    font-size: 25px;
-    line-height: 1.15;
-    letter-spacing: -0.035em;
-  }
-
-  .page-hero p:not(.breadcrumb) {
-    max-width: 34ch;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .page-hero > button,
-  .page-hero > .flex:last-child {
-    width: 100%;
-  }
-
-  .page-hero > button,
-  .page-hero > .flex:last-child > button {
-    min-height: 46px;
-    flex: 1;
-    border-radius: 12px;
-    font-size: 14px;
-  }
-
-  .mobile-bottom-nav {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 35;
-    display: grid;
-    height: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    align-items: start;
-    border-top: 1px solid var(--border);
-    background: color-mix(in oklab, var(--background) 94%, transparent);
-    padding: 7px 6px env(safe-area-inset-bottom);
-    backdrop-filter: blur(22px);
-    box-shadow: 0 -18px 40px -28px rgb(0 0 0 / 85%);
-  }
-
-  .mobile-nav-item,
-  .mobile-add-action {
-    display: flex;
-    min-width: 0;
-    height: 58px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    border-radius: 12px;
-    color: var(--subtle-foreground);
-    font-size: 10.5px;
-    font-weight: 500;
-    transition:
-      color 140ms ease,
-      background-color 140ms ease;
-  }
-
-  .mobile-nav-item svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .mobile-nav-item--active {
-    color: var(--primary);
-  }
-
-  .mobile-nav-item--active svg {
-    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--primary) 45%, transparent));
-  }
-
-  .mobile-add-action {
-    justify-content: flex-start;
-    color: var(--foreground);
-  }
-
-  .mobile-add-action > span:first-child {
-    display: grid;
-    width: 44px;
-    height: 44px;
-    margin-top: -17px;
-    place-items: center;
-    border: 4px solid var(--background);
-    border-radius: 999px;
-    background: var(--primary);
-    color: var(--primary-foreground);
-    box-shadow: 0 10px 24px -9px color-mix(in oklab, var(--primary) 65%, transparent);
-  }
-
-  .mobile-add-action svg {
-    width: 20px;
-    height: 20px;
-    stroke-width: 2.4;
-  }
-
-  .mobile-add-action > span:last-child {
-    margin-top: 1px;
-    font-size: 10.5px;
-  }
-
-  .mobile-more-drawer {
-    display: flex;
-    max-height: min(78dvh, 620px);
-    overflow-y: auto;
-    border-color: var(--border-strong);
-    border-radius: 22px 22px 0 0;
-    background: var(--surface);
-  }
-
-  .mobile-more-drawer > div:first-child:not(.sr-only) {
-    display: none;
-  }
-
-  .mobile-drawer-handle {
-    width: 38px;
-    height: 4px;
-    margin: 10px auto 0;
-    border-radius: 999px;
-    background: var(--border-strong);
-  }
-
-  .mobile-more-item {
-    display: flex;
-    min-height: 62px;
-    align-items: center;
-    gap: 11px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: color-mix(in oklab, var(--background) 45%, transparent);
-    padding: 10px 12px;
-    font-size: 13px;
-    text-align: left;
-  }
-
-  .mobile-more-item > span {
-    display: grid;
-    width: 32px;
-    height: 32px;
-    flex: 0 0 32px;
-    place-items: center;
-    border-radius: 9px;
-    background: var(--surface-2);
-    color: var(--muted-foreground);
-  }
-
-  .mobile-more-item svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  /* Phone-sized controls: the desktop 24–32px controls were hard to tap. */
-  button:not(.mobile-nav-item):not(.mobile-add-action),
-  input,
-  select,
-  .filter-select {
-    min-height: 42px;
-  }
-
-  .kbd {
-    display: none;
-  }
-
-  .filter-select {
-    min-width: 0;
-    width: 100%;
-    border-radius: 10px;
-    padding-left: 12px;
-    font-size: 13px;
-  }
-
-  .count-pill {
-    height: 23px;
-    min-width: 27px;
-    font-size: 11px;
-  }
-
-  .rounded-md,
-  .rounded-lg {
-    border-radius: 12px;
-  }
-
-  /* The desktop table becomes a scan-friendly card list. */
-  .secret-list {
-    padding: 7px;
-  }
-
-  .secret-list-header {
-    display: none;
-  }
-
-  .secret-row {
-    display: flex !important;
-    min-height: 76px;
-    gap: 9px;
-    margin-bottom: 6px;
-    border: 1px solid var(--border);
-    border-radius: 13px;
-    background: color-mix(in oklab, var(--surface-2) 38%, var(--surface));
-    padding: 11px 10px;
-  }
-
-  .secret-row > button {
-    flex: 1;
-  }
-
-  .secret-row-icon {
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
-  }
-
-  .secret-row-icon svg {
-    width: 17px;
-    height: 17px;
-  }
-
-  .secret-row-name {
-    font-size: 14px;
-  }
-
-  .secret-column {
-    display: none;
-  }
-
-  .secret-row-actions {
-    opacity: 1 !important;
-  }
-
-  .secret-row-actions > button {
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--border);
-    border-radius: 11px;
-    background: var(--surface-2);
-  }
-
-  .secret-row-actions > button:not(:first-child) {
-    display: none;
-  }
-
-  /* Details are a proper mobile destination rather than a crushed side rail. */
-  .secret-panel,
-  .device-detail-panel {
-    position: fixed;
-    inset: 0;
-    z-index: 45;
-    width: 100% !important;
-    min-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-    background: var(--background);
-  }
-
-  .secret-panel > div:first-child,
-  .device-detail-panel > div:first-child {
-    min-height: calc(58px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 16px 0;
-    background: var(--surface);
-  }
-
-  .secret-panel > div:first-child > span {
-    font-size: 15px;
-  }
-
-  .secret-panel > div:nth-child(2),
-  .device-detail-panel > div:nth-child(2) {
-    padding: 20px 16px;
-  }
-
-  .secret-panel > div:last-of-type,
-  .device-detail-panel > div:last-of-type {
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  }
-
-  /* Desktop dialogs become reachable, keyboard-safe bottom sheets. */
-  .envryn-modal {
-    position: fixed !important;
-    top: auto !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    left: 0 !important;
-    width: 100vw !important;
-    max-width: 100vw !important;
-    max-height: min(90dvh, 760px);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    /* Override Tailwind's desktop centering transform on the same element. */
-    margin: 0 !important;
-    transform: none !important;
-    translate: 0 0 !important;
-    /* The desktop zoom keyframes animate transform and briefly pull the
-       sheet half off-screen. Mobile sheets open in place instead. */
-    animation: none !important;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 0;
-    border-radius: 22px 22px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .envryn-modal-header {
-    flex: 0 0 auto;
-    min-height: 64px;
-    align-items: center;
-    padding: 14px 16px;
-  }
-
-  .envryn-modal-header button {
-    width: 40px;
-    height: 40px;
-  }
-
-  .envryn-modal-body {
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .envryn-modal-footer {
-    flex: 0 0 auto;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .envryn-modal-footer > button {
-    min-width: 0;
-    min-height: 46px;
-    flex: 1;
-  }
-
-  .desktop-category-tabs {
-    display: none;
-  }
-
-  .mobile-category-filter {
-    display: grid;
-    gap: 7px;
-    border-bottom: 1px solid var(--border);
-    padding: 12px;
-  }
-
-  .mobile-category-filter > span {
-    color: var(--subtle-foreground);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
-  .settings-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 11px;
-    padding: 14px;
-  }
-
-  .settings-row > div:last-child {
-    width: 100%;
-  }
-
-  .settings-row > div:last-child > a,
-  .settings-row > div:last-child > a > button,
-  .settings-row > div:last-child > button,
-  .settings-row > div:last-child > div:only-child,
-  .settings-row select {
-    width: 100% !important;
-  }
-
-  .settings-row p:first-child {
-    font-size: 14px;
-  }
-
-  .settings-row p + p {
-    margin-top: 3px;
-    font-size: 12.5px;
-    line-height: 1.45;
-  }
-
-  .search-palette {
-    top: 0;
-    bottom: 0;
-    width: 100%;
-    max-width: none;
-    transform: translateX(-50%);
-    border: 0;
-    border-radius: 0;
-    background: var(--background);
-    padding-top: env(safe-area-inset-top);
-  }
-
-  .search-palette > div:first-of-type {
-    min-height: 62px;
-    padding: 8px 12px;
-    background: var(--surface);
-  }
-
-  .search-palette ul {
-    max-height: calc(100dvh - 110px - env(safe-area-inset-top));
-    padding: 8px;
-  }
-
-  .search-palette li button {
-    height: 58px;
-    padding: 8px 10px;
-  }
-
-  .envryn-page-header {
-    align-items: stretch;
-    flex-direction: column;
-    /* Same 20px gutter as the page body below it; 0 left the title and back
-       link touching the screen edge. */
-    padding: 18px 20px 14px;
-  }
-
-  /* Project actions: Import and Add share the row; Delete stays a square,
-     full-height touch target instead of a tiny icon. */
-  .project-actions {
-    width: 100%;
-  }
-
-  .project-actions > button {
-    flex: 1;
-    min-height: 44px;
-  }
-
-  .project-actions > .project-delete {
-    flex: 0 0 44px;
-    width: 44px;
-    padding: 0;
-  }
-
-  .envryn-page-header h1 {
-    font-size: 23px;
-    letter-spacing: -0.03em;
-  }
-
-  .envryn-page-header > div:last-child,
-  .envryn-page-header > div:last-child > button {
-    width: 100%;
-  }
-
-  .secret-controls {
-    padding: 12px;
-  }
-
-  .secret-filter-row {
-    width: 100%;
-  }
-
-  .secret-filter-row > label {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .secret-filter-row > button {
-    min-width: 108px;
-  }
-
-  .vault-list-footer {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 9px;
-    padding: 12px;
-    font-size: 11px;
-  }
-
-  .vault-list-footer > div {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  /* Utility bars should scroll or stack instead of squeezing labels. */
-  .page-hero + .mb-3,
-  .page-hero + .mb-4 {
-    font-size: 12px;
-  }
-
-  .overflow-x-auto {
-    scrollbar-width: none;
-  }
-
-  .overflow-x-auto::-webkit-scrollbar {
-    display: none;
-  }
-
   [data-sonner-toaster] {
-    right: 12px !important;
-    bottom: calc(var(--mobile-nav-height) + 12px + env(safe-area-inset-bottom)) !important;
-    left: 12px !important;
-    /* Full width plus the margins above would run off the right edge. */
+    right: 16px !important;
+    /* Above the navigation bar and the page's floating button. */
+    bottom: calc(148px + env(safe-area-inset-bottom)) !important;
+    left: 16px !important;
     width: auto !important;
   }
 
   [data-sonner-toast] {
     width: 100% !important;
   }
-}
 
-@media (max-width: 900px) {
-  .content-wrap {
-    padding-right: 18px;
-    padding-left: 18px;
-  }
-
-  .page-hero {
-    align-items: flex-start;
-    flex-direction: column;
-    padding-top: 24px;
-  }
-
-  .app-sidebar {
-    width: 205px;
+  /* The desktop dialog animates its transform, which would briefly pull a
+     bottom sheet half off screen. Sheets slide up instead. */
+  .envryn-modal {
+    transform: none !important;
+    translate: 0 0 !important;
+    animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
   }
 }
 
-@media (max-width: 680px) {
-  .content-wrap {
-    padding-right: 14px;
-    padding-left: 14px;
-  }
-
-  .app-sidebar {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .metric-card,
-  .quick-action,
-  .window-action,
-  .workspace-card,
-  .metric-card-glow {
-    transition: none;
-  }
-}
-
-/* Quiet utility pass ------------------------------------------------------ */
-
-@layer components {
-  .content-wrap--narrow {
-    max-width: 1180px;
-  }
-
-  .breadcrumb {
-    color: var(--subtle-foreground);
-    font-family: var(--font-code);
-    font-size: 10px;
-    letter-spacing: 0.01em;
-  }
-
-  .breadcrumb span {
-    margin: 0 0.4rem;
-    color: var(--border-strong);
-  }
-
-  .app-chrome {
-    background-image: none;
-  }
-
-  .titlebar {
-    box-shadow: none;
-  }
-
-  .filter-select {
-    min-width: 142px;
-  }
-
-  /* Narrower and more restrained than the global scrollbar -- the sidebar is
-     a fixed 220px column, and the default 10px track/thumb read as a heavy
-     stripe eating into that width. Thumb stays near-invisible until actually
-     hovered or scrolled, rather than sitting there as a constant visual bar. */
-  .sidebar-nav {
-    scrollbar-width: thin;
-  }
-
-  .sidebar-nav::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  .sidebar-nav::-webkit-scrollbar-thumb {
-    background: transparent;
-    border-radius: 8px;
-  }
-
-  .sidebar-nav:hover::-webkit-scrollbar-thumb {
-    background: var(--surface-3);
-  }
-}
-
-@layer components {
-  .environment-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--background);
-    padding: 0.2rem 0.5rem;
-    color: var(--muted-foreground);
-    font-size: 10.5px;
-  }
-
-  .environment-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 999px;
-    background: var(--subtle-foreground);
-  }
-
-  .environment-dot--production {
-    background: var(--warning);
-  }
-
-  .sidebar-status {
-    color: var(--subtle-foreground);
-  }
-
-  .status-ready {
-    color: var(--muted-foreground);
-  }
-
-  .environment-dot--staging {
-    background: var(--info);
-  }
-
-  .project-row,
-  .device-row {
-    min-height: 84px;
-  }
-
-  .device-row {
-    min-height: 72px;
-  }
-}
-
-@layer components {
-  .context-action {
-    display: block;
-    width: 100%;
-    border-radius: 4px;
-    padding: 0.4rem 0.5rem;
-    color: var(--muted-foreground);
-    font-size: 11.5px;
-    text-align: left;
-    transition:
-      background-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .context-action:hover {
-    background: var(--surface-2);
-    color: var(--foreground);
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
   }
 }

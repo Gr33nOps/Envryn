@@ -175,3 +175,50 @@ if (!activity.includes("WindowManager.LayoutParams.FLAG_SECURE")) {
   writeFileSync(activityPath, hardened);
   console.log("patch-android-mdns: enabled screenshot and recent-app preview protection");
 }
+
+// Envryn is dark whatever the phone's theme is, so the clock and icons in the
+// system bars always have to be light. `enableEdgeToEdge()` alone follows the
+// phone and draws them dark on dark in light mode.
+activity = readFileSync(activityPath, "utf8");
+if (!activity.includes("SystemBarStyle.dark")) {
+  const styled = activity
+    .replace(
+      "import androidx.activity.enableEdgeToEdge",
+      "import androidx.activity.SystemBarStyle\nimport androidx.activity.enableEdgeToEdge",
+    )
+    .replace(
+      "enableEdgeToEdge()",
+      [
+        "enableEdgeToEdge(",
+        "      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),",
+        "      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),",
+        "    )",
+      ].join("\n"),
+    )
+    .replace("import android.net.wifi", "import android.graphics.Color\nimport android.net.wifi");
+  if (!styled.includes("SystemBarStyle.dark") || !styled.includes("graphics.Color")) {
+    fail("MainActivity.kt has no expected enableEdgeToEdge anchor for the system bars");
+  }
+  writeFileSync(activityPath, styled);
+  console.log("patch-android-mdns: system bar icons stay light");
+}
+
+// The window shows before the page does. Without this it is white, or black.
+// The colour is `--background` in apps/ui/src/styles.css.
+for (const folder of ["values", "values-night"]) {
+  const themePath = join(genAndroid, `app/src/main/res/${folder}/themes.xml`);
+  if (!existsSync(themePath)) fail(`no themes.xml at ${themePath}`);
+  const theme = readFileSync(themePath, "utf8");
+  if (theme.includes("android:windowBackground")) continue;
+  const coloured = theme.replace(
+    "</style>",
+    [
+      '    <item name="android:windowBackground">#062116</item>',
+      '        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#062116</item>',
+      "    </style>",
+    ].join("\n"),
+  );
+  if (coloured === theme) fail(`${themePath} has no expected <style> to colour`);
+  writeFileSync(themePath, coloured);
+  console.log(`patch-android-mdns: ${folder}/themes.xml starts in the app's own colour`);
+}

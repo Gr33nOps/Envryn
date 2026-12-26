@@ -20,7 +20,7 @@ export function PasswordStrengthMeter({ password }: Readonly<{ password: string 
   if (password.length === 0) return null;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <div
         className="flex gap-1"
         role="img"
@@ -30,13 +30,13 @@ export function PasswordStrengthMeter({ password }: Readonly<{ password: string 
           <div
             key={segment}
             className={cn(
-              "h-1 flex-1 rounded-full bg-border transition-colors",
+              "h-1 flex-1 rounded-full bg-surface-3 transition-colors",
               segment <= result.score && SEGMENT_COLOR[result.score],
             )}
           />
         ))}
       </div>
-      <p className="text-[11px] text-subtle-foreground">
+      <p className="text-xs text-muted-foreground">
         {result.label}
         {result.suggestions.length > 0 ? `. ${result.suggestions[0]}` : ""}
       </p>

@@ -39,15 +39,15 @@ describe("navigationGroups", () => {
       fakeSecret({ type: "Database" }), // must not be counted here
     ];
     const groups = navigationGroups(secrets, 0);
-    const apiTokens = groups[0]?.items.find((i) => i.label === "API & tokens");
+    const apiTokens = groups[1]?.items.find((i) => i.label === "API & tokens");
     expect(apiTokens?.count).toBe(4);
   });
 
   it("counts Database secrets separately from every other category", () => {
     const secrets = [fakeSecret({ type: "Database" }), fakeSecret({ type: "Database" })];
     const groups = navigationGroups(secrets, 0);
-    expect(groups[0]?.items.find((i) => i.label === "Databases")?.count).toBe(2);
-    expect(groups[0]?.items.find((i) => i.label === "SSH")?.count).toBe(0);
+    expect(groups[1]?.items.find((i) => i.label === "Databases")?.count).toBe(2);
+    expect(groups[1]?.items.find((i) => i.label === "SSH")?.count).toBe(0);
   });
 
   it("counts SSH and Secure notes independently", () => {
@@ -57,13 +57,13 @@ describe("navigationGroups", () => {
       fakeSecret({ type: "Note" }),
     ];
     const groups = navigationGroups(secrets, 0);
-    expect(groups[0]?.items.find((i) => i.label === "SSH")?.count).toBe(1);
-    expect(groups[0]?.items.find((i) => i.label === "Secure notes")?.count).toBe(2);
+    expect(groups[1]?.items.find((i) => i.label === "SSH")?.count).toBe(1);
+    expect(groups[1]?.items.find((i) => i.label === "Secure notes")?.count).toBe(2);
   });
 
-  it("always includes the Devices group with Trusted devices and Sync, uncounted", () => {
-    const groups = navigationGroups([], 0);
-    const devices = groups.find((g) => g.label === "Devices");
-    expect(devices?.items.map((i) => i.label)).toEqual(["Trusted devices", "Sync"]);
+  it("lists the vault's own pages, and counts edits waiting on Sync", () => {
+    const vault = navigationGroups([], 0, 2).find((g) => g.label === "This vault");
+    expect(vault?.items.map((i) => i.label)).toEqual(["Devices", "Sync", "Backup", "Settings"]);
+    expect(vault?.items.find((i) => i.label === "Sync")?.count).toBe(2);
   });
 });

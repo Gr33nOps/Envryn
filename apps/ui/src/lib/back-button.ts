@@ -19,6 +19,7 @@ export function useBackButton(secretOpen: boolean, closeSecret: () => void) {
 
   React.useEffect(() => {
     handler.current = () => {
+      const details = document.querySelector<HTMLElement>("[data-back-closes]");
       if (document.querySelector(OPEN_LAYER)) {
         // Every layer already knows how to close itself, or when not to.
         (document.activeElement ?? document.body).dispatchEvent(
@@ -26,6 +27,9 @@ export function useBackButton(secretOpen: boolean, closeSecret: () => void) {
         );
       } else if (secretOpen) {
         closeSecret();
+      } else if (details) {
+        // Details a page opened by itself, such as those of a device.
+        details.click();
       } else if (router.state.location.pathname.replace(/\/$/, "") !== "/vault") {
         if (router.history.canGoBack()) router.history.back();
         else void router.navigate({ to: "/vault", replace: true });

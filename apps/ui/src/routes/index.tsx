@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff, KeyRound, Link2, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { Button, Field, FormError, IconButton, Input } from "@/components/envryn/ui";
 import { LogoMark } from "@/components/envryn/Logo";
 import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
@@ -34,6 +34,34 @@ export const Route = createFileRoute("/")({
 type Mode = "loading" | "unlock" | "create" | "join";
 
 const MIN_PASSWORD = 8;
+
+/**
+ * The door to the vault: a solid field of the brand's green with the mark cut
+ * into it. The green takes whatever height the form leaves, so on a phone it
+ * folds away when the keyboard opens.
+ */
+function Door({
+  title,
+  body,
+  children,
+}: Readonly<{ title: string; body: string; children: React.ReactNode }>) {
+  return (
+    <main className="flex h-full bg-background phone:flex-col phone:overflow-y-auto">
+      <div className="flex w-[42%] shrink-0 items-center justify-center overflow-hidden bg-primary phone:min-h-[calc(112px+env(safe-area-inset-top))] phone:w-full phone:flex-1 phone:basis-0 phone:pt-[env(safe-area-inset-top)]">
+        <LogoMark className="h-[min(46vh,320px)] text-primary-foreground phone:h-[62%] phone:max-h-[220px]" />
+      </div>
+      <div className="min-w-0 flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
+        <div className="flex min-h-full items-center px-[clamp(32px,7vw,96px)] py-8 phone:block phone:px-6 phone:pb-[calc(24px+env(safe-area-inset-bottom))] phone:pt-7">
+          <div className="w-full max-w-[380px] phone:mx-auto phone:max-w-[480px]">
+            <h1 className="heading text-xl">{title}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{body}</p>
+            {children}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
 
 /** The join-existing-vault flow, extracted so `Unlock` doesn't carry its state and control flow. */
 function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
@@ -142,141 +170,107 @@ function JoinVaultView({ onCancel }: Readonly<{ onCancel: () => void }>) {
   const confirmingOrJoining = joinStage === "confirming" || joinStage === "joining";
 
   return (
-    <main className="unlock-page flex min-h-full items-center justify-center bg-background px-5 py-10">
-      <div className="w-full max-w-[420px]">
-        <div className="flex items-center gap-3 px-1">
-          <LogoMark size={34} />
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-[-0.025em]">
-              Join an existing vault
-            </h1>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">
-              Pair with a device that already has one
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-7 rounded-lg border border-border bg-surface p-5 shadow-[0_18px_60px_-36px_rgba(0,0,0,0.9)]">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-              <Link2 className="size-4" />
-            </span>
-            <div>
-              <p className="text-[13px] font-medium">
-                {confirmingOrJoining ? "Is this your device?" : "Find your other device"}
-              </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                {confirmingOrJoining
-                  ? "Continue only if the other device shows this same code. Then choose a master password for this one."
-                  : "Open Envryn there, go to Trusted devices, choose Pair a device, and enter what it shows."}
-              </p>
+    <Door
+      title={confirmingOrJoining ? "Is this your device?" : "Join an existing vault"}
+      body={
+        confirmingOrJoining
+          ? "Continue only if the other device shows this same code. Then choose a master password for this one."
+          : "On the device that has the vault, open Devices, choose Pair a device, and enter what it shows. Both must be on the same network."
+      }
+    >
+      {confirmingOrJoining ? (
+        <form onSubmit={(event) => void confirmJoin(event)} className="mt-6 space-y-4">
+          <div className="rounded-lg bg-chrome px-4 py-4 text-center">
+            <div className="text-sm text-muted-foreground">Verification code</div>
+            <div className="mt-1 font-mono text-[34px] font-medium leading-tight tracking-[0.12em]">
+              {joinSas?.sas ?? "······"}
             </div>
-          </div>
-
-          {confirmingOrJoining ? (
-            <form onSubmit={(event) => void confirmJoin(event)} className="mt-5 space-y-3">
-              <div className="rounded-md border border-border bg-background px-3 py-3 text-center">
-                <div className="text-[11px] uppercase tracking-[0.08em] text-subtle-foreground">
-                  Verification code
-                </div>
-                <div className="mt-1 font-mono text-[24px] tracking-[0.2em]">
-                  {joinSas?.sas ?? "······"}
-                </div>
-                {joinSas?.peer_fingerprint_display ? (
-                  <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                    {joinSas.peer_fingerprint_display}
-                  </div>
-                ) : null}
+            {joinSas?.peer_fingerprint_display ? (
+              <div className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                {joinSas.peer_fingerprint_display}
               </div>
-              <Field
-                label="New master password for this device"
-                hint={`At least ${MIN_PASSWORD} characters.`}
-              >
-                <Input
-                  type="password"
-                  autoFocus
-                  value={joinPassword}
-                  onChange={(event) => {
-                    setJoinPassword(event.target.value);
-                    setJoinError(null);
-                  }}
-                />
-                <PasswordStrengthMeter password={joinPassword} />
-              </Field>
-              <Field label="Confirm master password">
-                <Input
-                  type="password"
-                  value={joinConfirmPassword}
-                  onChange={(event) => {
-                    setJoinConfirmPassword(event.target.value);
-                    setJoinError(null);
-                  }}
-                />
-              </Field>
-              <FormError>{joinError}</FormError>
-              <Button
-                type="submit"
-                variant="primary"
-                size="block"
-                loading={joinStage === "joining"}
-                disabled={joinPassword.length === 0}
-              >
-                Trust device &amp; join vault
-              </Button>
-              <Button type="button" size="block" onClick={cancelJoin}>
-                Cancel
-              </Button>
-            </form>
-          ) : (
-            <form onSubmit={(event) => void startJoin(event)} className="mt-5 space-y-2.5">
-              <Field label="Address">
-                <Input
-                  autoFocus
-                  placeholder="e.g. 192.168.1.20"
-                  value={joinAddress}
-                  onChange={(event) => setJoinAddress(event.target.value)}
-                />
-              </Field>
-              <Field label="Port">
-                <Input
-                  placeholder="e.g. 51820"
-                  inputMode="numeric"
-                  value={joinPort}
-                  onChange={(event) => setJoinPort(event.target.value)}
-                />
-              </Field>
-              <Field label="Pairing code">
-                <Input
-                  placeholder="6-digit code"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={9}
-                  value={joinCode}
-                  onChange={(event) => setJoinCode(event.target.value)}
-                />
-              </Field>
-              <FormError>{joinError}</FormError>
-              <Button
-                type="submit"
-                variant="primary"
-                size="block"
-                loading={joinStage === "connecting"}
-              >
-                Connect
-              </Button>
-              <Button type="button" size="block" onClick={cancelJoin}>
-                Cancel
-              </Button>
-            </form>
-          )}
-        </div>
-
-        <div className="mt-4 flex items-start gap-2.5 px-1 text-[12px] leading-relaxed text-muted-foreground">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
-          <p>Devices sync directly over your local network. Nothing passes through a server.</p>
-        </div>
-      </div>
-    </main>
+            ) : null}
+          </div>
+          <Field
+            label="New master password for this device"
+            hint={`At least ${MIN_PASSWORD} characters.`}
+          >
+            <Input
+              type="password"
+              autoFocus
+              value={joinPassword}
+              onChange={(event) => {
+                setJoinPassword(event.target.value);
+                setJoinError(null);
+              }}
+            />
+            <PasswordStrengthMeter password={joinPassword} />
+          </Field>
+          <Field label="Confirm master password">
+            <Input
+              type="password"
+              value={joinConfirmPassword}
+              onChange={(event) => {
+                setJoinConfirmPassword(event.target.value);
+                setJoinError(null);
+              }}
+            />
+          </Field>
+          <FormError>{joinError}</FormError>
+          <Button
+            type="submit"
+            variant="primary"
+            size="block"
+            loading={joinStage === "joining"}
+            disabled={joinPassword.length === 0}
+          >
+            Trust device &amp; join vault
+          </Button>
+          <Button type="button" variant="ghost" size="block" onClick={cancelJoin}>
+            Cancel
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={(event) => void startJoin(event)} className="mt-6 space-y-4">
+          <div className="flex gap-3">
+            <Field label="Address" className="min-w-0 flex-[2]">
+              <Input
+                inputMode="decimal"
+                autoFocus
+                placeholder="192.168.1.20"
+                value={joinAddress}
+                onChange={(event) => setJoinAddress(event.target.value)}
+              />
+            </Field>
+            <Field label="Port" className="min-w-0 flex-1">
+              <Input
+                placeholder="51820"
+                inputMode="numeric"
+                value={joinPort}
+                onChange={(event) => setJoinPort(event.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Pairing code">
+            <Input
+              placeholder="6-digit code"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={9}
+              value={joinCode}
+              onChange={(event) => setJoinCode(event.target.value)}
+            />
+          </Field>
+          <FormError>{joinError}</FormError>
+          <Button type="submit" variant="primary" size="block" loading={joinStage === "connecting"}>
+            Connect
+          </Button>
+          <Button type="button" variant="ghost" size="block" onClick={cancelJoin}>
+            Cancel
+          </Button>
+        </form>
+      )}
+    </Door>
   );
 }
 
@@ -371,10 +365,9 @@ function Unlock() {
   // meanwhile would flash the wrong instructions.
   if (mode === "loading") {
     return (
-      <main className="unlock-page flex min-h-full items-center justify-center bg-background">
-        <span role="status" className="flex items-center gap-3">
-          <LogoMark size={34} />
-          <span className="sr-only">Starting Envryn...</span>
+      <main className="h-full bg-primary">
+        <span role="status" className="sr-only">
+          Starting Envryn...
         </span>
       </main>
     );
@@ -384,70 +377,54 @@ function Unlock() {
     return <JoinVaultView onCancel={() => setMode("create")} />;
   }
 
+  const passwordInput = (
+    <div className="relative">
+      <Input
+        autoFocus
+        type={showPassword ? "text" : "password"}
+        aria-label="Master password"
+        placeholder={creating ? undefined : "Master password"}
+        className="pr-10 phone:pr-13"
+        invalid={Boolean(error)}
+        value={value}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setError(null);
+        }}
+      />
+      <IconButton
+        label={showPassword ? "Hide password" : "Show password"}
+        className="absolute right-0.5 top-1/2 -translate-y-1/2"
+        onClick={() => setShowPassword((visible) => !visible)}
+      >
+        {showPassword ? <EyeOff /> : <Eye />}
+      </IconButton>
+    </div>
+  );
+
   return (
-    <main className="unlock-page flex min-h-full items-center justify-center bg-background px-5 py-10">
-      <form onSubmit={submit} className="w-full max-w-[420px]">
-        <div className="flex items-center gap-3 px-1">
-          <LogoMark size={34} />
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-[-0.025em]">
-              {creating ? "Set up Envryn" : "Unlock Envryn"}
-            </h1>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">
-              Your private vault on this device
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-7 rounded-lg border border-border bg-surface p-5 shadow-[0_18px_60px_-36px_rgba(0,0,0,0.9)]">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-              <KeyRound className="size-4" />
-            </span>
-            <div>
-              <p className="text-[13px] font-medium">
-                {creating ? "Choose a master password" : "Enter your master password"}
-              </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                {creating
-                  ? "Use at least 8 characters. Envryn cannot reset this password, so keep it somewhere safe."
-                  : "This opens the secrets stored in your vault. The password never leaves this device."}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-2.5">
-            <div className="relative">
-              <Input
-                autoFocus
-                type={showPassword ? "text" : "password"}
-                aria-label="Master password"
-                placeholder="Master password"
-                className="h-9 pr-9"
-                invalid={Boolean(error)}
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setError(null);
-                }}
-              />
-              <IconButton
-                label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-1 top-1/2 -translate-y-1/2"
-                onClick={() => setShowPassword((visible) => !visible)}
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </IconButton>
-            </div>
-
-            {creating && <PasswordStrengthMeter password={value} />}
-
-            {creating && (
+    <Door
+      title={creating ? "Set up Envryn" : "Unlock Envryn"}
+      body={
+        creating
+          ? "Choose a master password for the vault on this device. It cannot be reset, so keep it somewhere safe."
+          : "Your vault is locked and encrypted on this device."
+      }
+    >
+      <form onSubmit={submit} className="mt-6 space-y-4">
+        {creating ? (
+          <>
+            <Field
+              label="Master password"
+              hint={value ? undefined : `At least ${MIN_PASSWORD} characters.`}
+            >
+              {passwordInput}
+              <PasswordStrengthMeter password={value} />
+            </Field>
+            <Field label="Confirm master password">
               <Input
                 type={showPassword ? "text" : "password"}
                 aria-label="Confirm master password"
-                placeholder="Confirm master password"
-                className="h-9"
                 invalid={Boolean(error)}
                 value={confirm}
                 onChange={(event) => {
@@ -455,49 +432,42 @@ function Unlock() {
                   setError(null);
                 }}
               />
-            )}
+            </Field>
+          </>
+        ) : (
+          passwordInput
+        )}
 
-            <FormError>{error}</FormError>
+        <FormError>{error}</FormError>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="block"
-              loading={loading}
-              disabled={value.length === 0}
-            >
-              {creating ? "Create vault" : "Unlock vault"}
-            </Button>
+        <Button
+          type="submit"
+          variant="primary"
+          size="block"
+          loading={loading}
+          disabled={value.length === 0}
+        >
+          {creating ? "Create vault" : "Unlock vault"}
+        </Button>
 
-            {platformUnlock && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="block"
-                loading={platformLoading}
-                onClick={() => void unlockWithPlatform()}
-              >
-                Unlock with this Windows account
-              </Button>
-            )}
+        {platformUnlock && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="block"
+            loading={platformLoading}
+            onClick={() => void unlockWithPlatform()}
+          >
+            Unlock with this Windows account
+          </Button>
+        )}
 
-            {creating && (
-              <Button type="button" variant="ghost" size="block" onClick={() => setMode("join")}>
-                <Link2 />
-                Join an existing vault instead
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-4 flex items-start gap-2.5 px-1 text-[12px] leading-relaxed text-muted-foreground">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
-          <p>
-            Secrets are stored on this device and shared only with devices you pair. There is no
-            online account.
-          </p>
-        </div>
+        {creating && (
+          <Button type="button" variant="ghost" size="block" onClick={() => setMode("join")}>
+            Join an existing vault instead
+          </Button>
+        )}
       </form>
-    </main>
+    </Door>
   );
 }

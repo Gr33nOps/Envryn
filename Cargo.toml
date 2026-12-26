@@ -8,7 +8,7 @@ members = [
 
 [workspace.package]
 # MSI/WiX rejects anything but a numeric version, so no suffix such as "-beta".
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 # 1.89 is rusqlite 0.44's MSRV. Bumped from 1.82 for ts-rs 12's MSRV (1.88) -- see the contract-generation
 # entry below. This is an application (`publish = false` everywhere), not a

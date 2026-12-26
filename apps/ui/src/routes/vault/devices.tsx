@@ -1,34 +1,28 @@
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, Copy, Laptop, Pencil, Plus, Smartphone, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { type Device } from "@/lib/envryn-data";
 import * as ipc from "@/lib/ipc";
+import { deviceIcon } from "@/lib/secret-icons";
 import { useDevices, useRenameDevice, useRevokeDevice } from "@/lib/use-vault";
+import { cn } from "@/lib/utils";
+import { DetailPanel } from "@/components/envryn/DetailPanel";
+import { PageHeader } from "@/components/envryn/PageHeader";
 import {
   Button,
   ConfirmDialog,
   DetailRow,
+  EmptyState,
   Field,
   IconButton,
   Input,
   Modal,
-  StatusLabel,
 } from "@/components/envryn/ui";
 
 export const Route = createFileRoute("/vault/devices")({
   component: TrustedDevices,
 });
-
-function deviceIcon(name: string) {
-  return name.toLowerCase().includes("android") ? Smartphone : Laptop;
-}
-
-function statusTone(status: Device["status"]) {
-  if (status === "Trusted") return "success" as const;
-  if (status === "Syncing") return "syncing" as const;
-  return "neutral" as const;
-}
 
 /**
  * Manual-code pairing, driven by real IPC. This device always plays the
@@ -173,12 +167,12 @@ function CodeBox({
   children,
 }: Readonly<{ label: string; code: string | undefined; children?: React.ReactNode }>) {
   return (
-    <div className="w-full rounded-md border border-border bg-background px-3 py-4 text-center">
-      <div className="text-[11px] uppercase tracking-[0.08em] text-subtle-foreground">{label}</div>
-      <div className="mt-1 select-text font-mono text-[24px] tracking-[0.2em]">
+    <div className="w-full rounded-lg bg-chrome px-4 py-5 text-center">
+      <div className="text-sm text-muted-foreground">{label}</div>
+      <div className="mt-1 select-text font-mono text-[34px] font-medium leading-tight tracking-[0.12em]">
         {code ?? "······"}
       </div>
-      <div className="mt-1 break-all font-mono text-[11.5px] text-muted-foreground">{children}</div>
+      <div className="mt-1 break-all font-mono text-sm text-muted-foreground">{children}</div>
     </div>
   );
 }
@@ -247,164 +241,122 @@ function TrustedDevices() {
     }
   }
 
+  const pair = () => void pairing.start();
+  const close = () => setDetail(null);
+
   return (
-    <div className="min-h-full bg-background">
-      <div className="content-wrap content-wrap--narrow">
-        <header className="page-hero">
-          <div>
-            <p className="breadcrumb">
-              Vault <span>/</span> Devices
-            </p>
-            <h1 className="mt-3 text-[22px] font-semibold tracking-[-0.035em]">Trusted devices</h1>
-            <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-              Only devices you approve can connect to this vault.
-            </p>
-          </div>
-          <Button variant="primary" size="lg" onClick={() => void pairing.start()}>
-            <Plus />
-            Pair a device
-          </Button>
-        </header>
+    <div className="flex h-full">
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <PageHeader
+          title="Devices"
+          count={devices.length || undefined}
+          action={
+            devices.length > 0 ? { label: "Pair a device", icon: Plus, onClick: pair } : undefined
+          }
+        />
 
-        <div className="mb-3 flex items-center justify-between border-y border-border/70 py-2.5 text-[11.5px] text-muted-foreground">
-          <span>
-            {devices.length} approved device{devices.length === 1 ? "" : "s"}
-          </span>
-          <span>Review access regularly</span>
-        </div>
-
-        <div className={detail ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" : "grid gap-4"}>
-          <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            {devicesQuery.isError ? (
-              <div role="alert" className="px-4 py-8 text-center text-[12px] text-destructive">
-                Your devices could not be loaded.
-              </div>
-            ) : devices.length === 0 ? (
-              <div className="px-4 py-8 text-center text-[12px] text-subtle-foreground">
-                No devices paired yet. Pair one to start syncing.
-              </div>
-            ) : (
-              devices.map((device) => {
-                const Icon = deviceIcon(device.name);
-                const selected = detail?.id === device.id;
-                return (
+        {devicesQuery.isError ? (
+          <EmptyState
+            title="Your devices could not be loaded"
+            action={<Button onClick={() => void devicesQuery.refetch()}>Try again</Button>}
+          />
+        ) : devicesQuery.isFetched && devices.length === 0 ? (
+          <EmptyState
+            title="No devices paired yet"
+            body="Pair your phone or another PC to keep this vault on both. They sync directly over your own network."
+            action={
+              <Button variant="primary" onClick={pair}>
+                <Plus />
+                Pair a device
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="phone:pb-24">
+            {devices.map((device) => {
+              const Icon = deviceIcon(device.name);
+              const selected = detail?.id === device.id;
+              return (
+                <li key={device.id}>
                   <button
                     type="button"
-                    key={device.id}
-                    onClick={() => openDetails(device)}
+                    onClick={() => (selected ? close() : openDetails(device))}
                     aria-expanded={selected}
-                    className={`device-row group flex w-full items-center gap-3 border-b border-border/60 px-4 py-3.5 text-left transition-colors last:border-0 ${selected ? "bg-surface-3 shadow-[inset_2px_0_0_var(--primary)]" : "hover:bg-surface-2/65"}`}
+                    className={cn(
+                      "flex min-h-12 w-full items-center gap-3 border-b border-border/70 px-(--gutter) py-2 text-left text-sm transition-colors focus-visible:-outline-offset-2 phone:min-h-(--row) phone:gap-4 phone:active:bg-surface-2",
+                      selected ? "bg-surface-3" : "hover:bg-surface",
+                    )}
                   >
-                    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-                      <Icon className="size-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-medium text-foreground">
+                    <Icon className="size-4 shrink-0 text-subtle-foreground phone:size-6" />
+                    <span className="flex min-w-0 flex-1 items-center gap-4 phone:flex-col phone:items-stretch phone:gap-0.5">
+                      <span className="min-w-0 flex-1 truncate font-semibold phone:text-base">
                         {device.name}
                       </span>
-                      <span className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                        <StatusLabel tone={statusTone(device.status)}>{device.status}</StatusLabel>
-                        <span>Last seen {device.lastSync}</span>
+                      <span className="min-w-[45%] truncate text-muted-foreground phone:text-xs">
+                        Last synced {device.lastSync}
                       </span>
                     </span>
-                    <span className="hidden text-right md:block">
-                      <span className="block font-mono text-[11px] text-muted-foreground">
-                        {device.fingerprint.slice(0, 14)}...
-                      </span>
-                      <span className="mt-1 block text-[11px] text-subtle-foreground">
-                        {device.deviceId}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] text-subtle-foreground transition-colors group-hover:text-foreground">
-                      Details
-                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-subtle-foreground phone:size-5" />
                   </button>
-                );
-              })
-            )}
-          </div>
-
-          {detail ? (
-            <aside className="device-detail-panel flex min-h-[390px] flex-col rounded-lg border border-border bg-surface">
-              <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex size-7 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-                    {React.createElement(deviceIcon(detail.name), {
-                      className: "size-3.5",
-                    })}
-                  </span>
-                  <span className="text-[12.5px] font-medium">{detail.name}</span>
-                </div>
-                <IconButton label="Close details" onClick={() => setDetail(null)}>
-                  <X />
-                </IconButton>
-              </div>
-              <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-                {renaming ? (
-                  <Field label="Device name">
-                    <form
-                      className="flex gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void saveRename();
-                      }}
-                    >
-                      <Input
-                        value={name}
-                        autoFocus
-                        onChange={(event) => setName(event.target.value)}
-                      />
-                      <Button type="submit" variant="primary" loading={renameDevice.isPending}>
-                        Save
-                      </Button>
-                    </form>
-                  </Field>
-                ) : (
-                  <div className="flex items-center justify-between">
-                    <DetailRow label="Device" value={detail.name} />
-                    <Button size="sm" onClick={() => setRenaming(true)}>
-                      <Pencil />
-                      Rename
-                    </Button>
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-4">
-                  <DetailRow
-                    label="Status"
-                    value={
-                      <StatusLabel tone={statusTone(detail.status)}>{detail.status}</StatusLabel>
-                    }
-                  />
-                  <DetailRow label="Last seen" value={detail.lastSync} />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <DetailRow label="Added" value={detail.added} />
-                  <DetailRow label="Device ID" value={detail.deviceId} mono />
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
-                      Full fingerprint
-                    </span>
-                    <Button size="sm" onClick={() => void copyFingerprint()}>
-                      <Copy />
-                      Copy
-                    </Button>
-                  </div>
-                  <div className="break-all rounded-md border border-input bg-background px-2.5 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
-                    {detail.fingerprint}
-                  </div>
-                </div>
-              </div>
-              <div className="border-t border-border px-4 py-3">
-                <Button variant="danger" size="block" onClick={() => setRevoking(detail)}>
-                  Revoke device
-                </Button>
-              </div>
-            </aside>
-          ) : null}
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
+
+      {detail && (
+        <DetailPanel
+          title={detail.name}
+          label={`${detail.name} details`}
+          onClose={close}
+          className="device-panel"
+          footer={
+            <Button variant="danger" onClick={() => setRevoking(detail)}>
+              Revoke device
+            </Button>
+          }
+        >
+          {renaming ? (
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveRename();
+              }}
+            >
+              <Field label="Device name" className="min-w-0 flex-1">
+                <Input value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+              </Field>
+              <Button type="submit" variant="primary" loading={renameDevice.isPending}>
+                Save
+              </Button>
+            </form>
+          ) : (
+            <Button size="block" onClick={() => setRenaming(true)}>
+              <Pencil />
+              Rename
+            </Button>
+          )}
+          <dl className="mt-4 border-t border-border pt-3">
+            <DetailRow label="Last synced" value={detail.lastSync} />
+            <DetailRow label="Paired" value={detail.added} />
+            <DetailRow label="Device ID" value={detail.deviceId} mono />
+          </dl>
+          <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm">
+            <h3 className="font-semibold">Fingerprint</h3>
+            <IconButton label="Copy fingerprint" onClick={() => void copyFingerprint()}>
+              <Copy />
+            </IconButton>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Envryn checks this key every time the two devices sync.
+          </p>
+          <p className="mt-2 select-text break-all rounded-md bg-chrome px-3 py-2.5 font-mono text-xs">
+            {detail.fingerprint}
+          </p>
+        </DetailPanel>
+      )}
 
       <Modal
         open={pairing.open}
@@ -427,11 +379,9 @@ function TrustedDevices() {
         }
       >
         {pairing.stage === "error" ? (
-          <div role="alert" className="py-4 text-center">
-            <p className="text-[12.5px]">Pairing didn't complete.</p>
-            <p className="mt-1 text-[11.5px] text-muted-foreground">
-              {pairing.error ?? "Something went wrong."}
-            </p>
+          <div role="alert">
+            <p className="font-semibold">Pairing didn't complete.</p>
+            <p className="mt-1 text-muted-foreground">{pairing.error ?? "Something went wrong."}</p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
@@ -444,7 +394,7 @@ function TrustedDevices() {
                     </span>
                   ) : null}
                 </CodeBox>
-                <p role="status" className="text-[11.5px] text-muted-foreground">
+                <p role="status" className="text-sm text-muted-foreground">
                   Waiting for the other device...
                 </p>
               </>
@@ -455,10 +405,7 @@ function TrustedDevices() {
                 <CodeBox label="Verification code" code={pairing.sas?.sas}>
                   {pairing.sas?.peer_fingerprint_display}
                 </CodeBox>
-                <p
-                  role="status"
-                  className="max-w-[38ch] text-center text-[12px] text-muted-foreground"
-                >
+                <p role="status" className="max-w-[42ch] text-center text-sm text-muted-foreground">
                   {pairing.sas?.peer_device_id} wants to join. Trust it only if it shows this same
                   code.
                 </p>

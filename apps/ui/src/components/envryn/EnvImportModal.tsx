@@ -1,7 +1,17 @@
+import { cn } from "@/lib/utils";
 import * as React from "react";
-import { Eye, EyeOff, FileUp, Sparkles, Upload } from "lucide-react";
+import { Eye, EyeOff, FileUp } from "lucide-react";
 import { toast } from "sonner";
-import { Button, Field, Input, Modal, Select } from "@/components/envryn/ui";
+import {
+  Button,
+  Field,
+  IconButton,
+  Input,
+  Modal,
+  Select,
+  Textarea,
+  TextButton,
+} from "@/components/envryn/ui";
 import {
   environmentLabel,
   environmentOrder,
@@ -10,7 +20,7 @@ import {
   type SecretType,
 } from "@/lib/envryn-data";
 import { parseEnvFile } from "@/lib/env-file";
-import { expectFilePicker } from "@/lib/platform";
+import { expectFilePicker, isAndroidClient } from "@/lib/platform";
 import type { ImportPreset } from "@/components/envryn/vault-context";
 import { useProjects, useSaveSecret } from "@/lib/use-vault";
 import { dateInputToMs, KIND_TO_TYPE } from "@/lib/vault-repository";
@@ -42,7 +52,12 @@ async function detectTypes(draft: ParsedEntry[]): Promise<void> {
 }
 
 function envImportDescription(stage: "paste" | "review", entryCount: number): string {
-  if (stage === "paste") return "Paste the contents below. They are read on this device only.";
+  if (stage === "paste") {
+    // A phone has nothing to drag a file from.
+    return isAndroidClient()
+      ? "Choose a file, or paste its contents."
+      : "Choose a file, drop one here, or paste its contents.";
+  }
   return `Review ${entryCount} variable${entryCount === 1 ? "" : "s"} before saving.`;
 }
 
@@ -211,7 +226,7 @@ export function EnvImportModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      width={stage === "review" ? "sm:max-w-[640px]" : "sm:max-w-[460px]"}
+      width={stage === "review" ? "sm:max-w-[640px]" : "sm:max-w-[540px]"}
       keepOpen
       title="Import a .env file"
       description={envImportDescription(stage, entries.length)}
@@ -240,10 +255,7 @@ export function EnvImportModal({
     >
       {stage === "paste" ? (
         <div className="space-y-4">
-          <Field
-            label=".env contents"
-            hint="Drop a .env file here, choose one, or paste below. Comments and blank lines are skipped."
-          >
+          <Field label=".env contents">
             <div
               onDragOver={(event) => {
                 event.preventDefault();
@@ -255,28 +267,25 @@ export function EnvImportModal({
                 setDragOver(false);
                 void loadFiles(event.dataTransfer.files);
               }}
-              className={`relative rounded-md border-2 border-dashed transition-colors ${
-                dragOver ? "border-primary bg-primary/5" : "border-input"
-              }`}
+              className="relative"
             >
-              <textarea
+              <Textarea
                 aria-label=".env contents"
-                autoFocus
                 spellCheck={false}
-                rows={9}
+                rows={8}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                className="w-full rounded-md bg-surface px-2 py-1.5 font-mono text-[12px] placeholder:text-subtle-foreground focus:outline-none focus:ring-2 focus:ring-primary/25"
+                className="block placeholder:font-mono"
                 placeholder={"DATABASE_URL=postgres://...\nSTRIPE_SECRET_KEY=sk_live_..."}
               />
               {dragOver && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-primary/10 text-[12px] font-medium text-primary">
-                  <FileUp className="mr-1.5 size-4" />
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground">
+                  <FileUp className="size-4" />
                   Drop to load
                 </div>
               )}
             </div>
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="mt-2 flex items-center gap-4">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -290,28 +299,19 @@ export function EnvImportModal({
                 }}
               />
               <Button
-                size="sm"
                 onClick={() => {
                   expectFilePicker();
                   fileInputRef.current?.click();
                 }}
               >
-                <Upload />
+                <FileUp />
                 Choose .env file
               </Button>
-              {text.trim() && (
-                <button
-                  type="button"
-                  onClick={() => setText("")}
-                  className="text-[11px] text-primary hover:text-foreground"
-                >
-                  Clear
-                </button>
-              )}
+              {text.trim() && <TextButton onClick={() => setText("")}>Clear</TextButton>}
             </div>
           </Field>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Project" hint="Type a new name to start a project." error={projectError}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 phone:grid-cols-1">
+            <Field label="Project" error={projectError}>
               <Input
                 value={project}
                 invalid={Boolean(projectError)}
@@ -320,7 +320,7 @@ export function EnvImportModal({
                   setProject(event.target.value);
                   setProjectError(undefined);
                 }}
-                placeholder="e.g. Rescripto"
+                placeholder="New or existing"
               />
               <datalist id="envryn-import-projects">
                 {projects.map((p) => (
@@ -341,112 +341,82 @@ export function EnvImportModal({
               </Select>
             </Field>
           </div>
-          <Field label="Expires" hint="Optional. Applies to every variable you import.">
-            <div className="flex items-center gap-2">
+          <Field label="Expires" hint="Optional. Applies to every secret in this import.">
+            <div className="flex items-center gap-4">
               <Input
                 type="date"
                 value={expiresDate}
                 onChange={(event) => setExpiresDate(event.target.value)}
-                className="max-w-[190px]"
+                className="sm:max-w-[190px] phone:max-w-none"
               />
-              {expiresDate && (
-                <button
-                  type="button"
-                  onClick={() => setExpiresDate("")}
-                  className="text-[11px] text-primary hover:text-foreground"
-                >
-                  Clear
-                </button>
-              )}
+              {expiresDate && <TextButton onClick={() => setExpiresDate("")}>Clear</TextButton>}
             </div>
           </Field>
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="flex items-center gap-1.5 text-[11px] text-subtle-foreground">
-            <Sparkles className="size-3 shrink-0" />
-            Types were guessed from key formats and variable names. Check them before importing.
+          <p className="text-sm text-muted-foreground">
+            The types are a guess from each name and value. Change any that are wrong.
           </p>
           {skipped.length > 0 && (
-            <p role="status" className="text-[11.5px] text-warning">
+            <p role="status" className="text-sm text-warning">
               {skipped.length === 1 ? "Line" : "Lines"} {skipped.slice(0, 8).join(", ")}
               {skipped.length > 8 ? ` and ${skipped.length - 8} more` : ""} had no variable with a
               value and {skipped.length === 1 ? "was" : "were"} left out.
             </p>
           )}
-          <div className="max-h-[360px] overflow-auto rounded-md border border-border">
-            <table className="w-full text-left text-[12px]">
-              <thead className="sticky top-0 bg-surface-2 text-[11px] uppercase tracking-wide text-subtle-foreground">
-                <tr>
-                  <th className="w-8 px-2.5 py-1.5">
-                    <span className="sr-only">Import</span>
-                  </th>
-                  <th className="px-2.5 py-1.5">Name</th>
-                  <th className="px-2.5 py-1.5">Value</th>
-                  <th className="w-[140px] px-2.5 py-1.5">Type</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry, index) => (
-                  <tr key={`${entry.key}-${index}`} className="border-t border-border/70">
-                    <td className="px-2.5 py-1.5">
-                      <input
-                        type="checkbox"
-                        checked={entry.include}
-                        onChange={() => toggleInclude(index)}
-                        aria-label={`Import ${entry.key}`}
-                      />
-                    </td>
-                    <td className="break-all px-2.5 py-1.5 font-mono">
-                      {entry.key}
-                      {entry.problem && (
-                        <span className="block font-sans text-[11px] text-warning">
-                          {entry.problem}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={
-                            entry.revealed
-                              ? "break-all font-mono text-muted-foreground"
-                              : "truncate font-mono text-muted-foreground"
-                          }
-                        >
-                          {entry.revealed ? entry.value : "•".repeat(12)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleReveal(index)}
-                          aria-label={`${entry.revealed ? "Hide" : "Show"} value of ${entry.key}`}
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
-                        >
-                          {entry.revealed ? (
-                            <EyeOff className="size-3" />
-                          ) : (
-                            <Eye className="size-3" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-1.5">
-                      <Select
-                        aria-label={`Type for ${entry.key}`}
-                        value={entry.type}
-                        onChange={(event) => setType(index, event.target.value as SecretType)}
-                        className="h-6.5 text-[11.5px]"
-                      >
-                        {secretTypes.map((item) => (
-                          <option key={item}>{item}</option>
-                        ))}
-                      </Select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="border-t border-border">
+            {entries.map((entry, index) => (
+              <li
+                key={`${entry.key}-${index}`}
+                className="flex flex-wrap items-center gap-x-3 border-b border-border py-1.5 phone:py-2"
+              >
+                <label className="flex min-h-(--control-sm) min-w-0 flex-1 cursor-pointer items-center gap-3 phone:basis-full">
+                  <input
+                    type="checkbox"
+                    checked={entry.include}
+                    onChange={() => toggleInclude(index)}
+                    aria-label={`Import ${entry.key}`}
+                    className="size-4 shrink-0 accent-primary phone:size-5"
+                  />
+                  <span className="min-w-0 break-all font-mono text-sm">
+                    {entry.key}
+                    {entry.problem && (
+                      <span className="block break-normal font-sans text-xs text-warning">
+                        {entry.problem}
+                      </span>
+                    )}
+                  </span>
+                </label>
+                <div className="flex min-w-0 flex-1 items-center gap-1 phone:pl-8">
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 font-mono text-sm text-muted-foreground",
+                      entry.revealed ? "break-all" : "overflow-hidden whitespace-nowrap",
+                    )}
+                  >
+                    {entry.revealed ? entry.value : "•".repeat(8)}
+                  </span>
+                  <IconButton
+                    label={`${entry.revealed ? "Hide" : "Show"} value of ${entry.key}`}
+                    onClick={() => toggleReveal(index)}
+                  >
+                    {entry.revealed ? <EyeOff /> : <Eye />}
+                  </IconButton>
+                </div>
+                <Select
+                  aria-label={`Type for ${entry.key}`}
+                  value={entry.type}
+                  onChange={(event) => setType(index, event.target.value as SecretType)}
+                  className="w-[132px] shrink-0 phone:w-[156px]"
+                >
+                  {secretTypes.map((item) => (
+                    <option key={item}>{item}</option>
+                  ))}
+                </Select>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </Modal>

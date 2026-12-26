@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Eye, EyeOff, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -10,6 +10,7 @@ import {
   Modal,
   Select,
   Textarea,
+  TextButton,
 } from "@/components/envryn/ui";
 import {
   environmentLabel,
@@ -34,13 +35,6 @@ import {
 } from "@/lib/vault-repository";
 import * as ipc from "@/lib/ipc";
 import { IpcError } from "@/lib/ipc";
-
-function valueFieldHint(editing: boolean, type: SecretType): string {
-  if (type === "Note") return "Write anything you want to keep private.";
-  if (type === "Custom") return "Give each value a name.";
-  if (editing) return "Leave blank to keep the value you already stored.";
-  return "Paste the key, password, or token here.";
-}
 
 interface FormErrors {
   name?: string | undefined;
@@ -102,15 +96,9 @@ function ValueFieldLabel({
     return (
       <span className="flex items-center justify-between">
         <span>Value</span>
-        <button
-          type="button"
-          onClick={onSuggestType}
-          disabled={suggesting}
-          className="inline-flex items-center gap-1 text-[11px] font-normal text-primary hover:text-foreground disabled:opacity-50"
-        >
-          <Sparkles className="size-3" />
+        <TextButton onClick={onSuggestType} disabled={suggesting}>
           Suggest type
-        </button>
+        </TextButton>
       </span>
     );
   }
@@ -379,15 +367,10 @@ export function SecretFormModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      width="sm:max-w-[460px]"
+      width="sm:max-w-[540px]"
       keepOpen
       onSubmit={() => void save()}
       title={editing ? "Edit secret" : "Add a secret"}
-      description={
-        editing
-          ? "Update the details below."
-          : "Save one credential and keep it easy to find later."
-      }
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -404,71 +387,38 @@ export function SecretFormModal({
     >
       <div className="space-y-4">
         <FormError>{errors.form}</FormError>
-        <Field
-          label={
-            !editing && type !== "Note" && value.trim() ? (
-              <span className="flex items-center justify-between">
-                <span>Name</span>
-                <button
-                  type="button"
-                  onClick={() => void suggestName()}
-                  disabled={suggestingName}
-                  className="inline-flex items-center gap-1 text-[11px] font-normal text-primary hover:text-foreground disabled:opacity-50"
-                >
-                  <Sparkles className="size-3" />
-                  Suggest name
-                </button>
-              </span>
-            ) : (
-              "Name"
-            )
-          }
-          hint="Use the name you will recognize in your project."
-          error={errors.name}
-        >
-          <Input
-            mono
-            autoFocus
-            value={name}
-            invalid={Boolean(errors.name)}
-            onChange={(event) => {
-              setName(event.target.value);
-              setErrors((current) => ({ ...current, name: undefined }));
-            }}
-            placeholder="e.g. OPENAI_API_KEY"
-          />
-        </Field>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.7fr_1fr] phone:grid-cols-1">
+          <Field
+            label={
+              !editing && type !== "Note" && value.trim() ? (
+                <span className="flex items-center justify-between">
+                  <span>Name</span>
+                  <TextButton onClick={() => void suggestName()} disabled={suggestingName}>
+                    Suggest name
+                  </TextButton>
+                </span>
+              ) : (
+                "Name"
+              )
+            }
+            error={errors.name}
+          >
+            <Input
+              mono
+              autoFocus
+              value={name}
+              invalid={Boolean(errors.name)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setErrors((current) => ({ ...current, name: undefined }));
+              }}
+              placeholder="e.g. OPENAI_API_KEY"
+            />
+          </Field>
           <Field label="What kind is it?">
             <Select value={type} onChange={(event) => changeType(event.target.value as SecretType)}>
               {secretTypes.map((item) => (
                 <option key={item}>{item}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Project" hint="Type a new name to start a project.">
-            <Input
-              value={project}
-              list="envryn-projects"
-              onChange={(event) => setProject(event.target.value)}
-              placeholder="e.g. Rescripto"
-            />
-            <datalist id="envryn-projects">
-              {projects.map((p) => (
-                <option key={p.id} value={p.name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Environment" hint="Where will it be used?">
-            <Select
-              value={environment}
-              onChange={(event) => setEnvironment(event.target.value as Environment)}
-            >
-              {environmentOrder.map((env) => (
-                <option key={env} value={env}>
-                  {environmentLabel(env)}
-                </option>
               ))}
             </Select>
           </Field>
@@ -483,7 +433,11 @@ export function SecretFormModal({
               onSuggestType={() => void suggestType()}
             />
           }
-          hint={valueFieldHint(editing, type)}
+          hint={
+            editing && type !== "Note" && type !== "Custom"
+              ? "Leave blank to keep the stored value."
+              : undefined
+          }
           error={errors.value}
         >
           {type === "Custom" ? (
@@ -491,7 +445,7 @@ export function SecretFormModal({
               {customFields.map((field, index) => (
                 <div
                   key={index}
-                  className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_32px] gap-2"
+                  className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] items-center gap-2"
                 >
                   <Input
                     value={field.label}
@@ -502,7 +456,7 @@ export function SecretFormModal({
                         ),
                       )
                     }
-                    placeholder="Field name"
+                    placeholder="Name"
                     aria-label={`Custom field ${index + 1} name`}
                   />
                   <Input
@@ -564,7 +518,7 @@ export function SecretFormModal({
               <Input
                 mono
                 type={showValue ? "text" : "password"}
-                className="pr-9"
+                className="pr-10 phone:pr-13"
                 invalid={Boolean(errors.value)}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
@@ -572,7 +526,7 @@ export function SecretFormModal({
               />
               <IconButton
                 label={showValue ? "Hide value" : "Show value"}
-                className="absolute right-1 top-1/2 -translate-y-1/2"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2"
                 onClick={() => setShowValue((visible) => !visible)}
               >
                 {showValue ? <EyeOff /> : <Eye />}
@@ -582,13 +536,13 @@ export function SecretFormModal({
         </Field>
 
         {lost.length > 0 && (
-          <p role="status" className="text-[11.5px] text-warning">
+          <p role="status" className="text-sm text-warning">
             Saving as {type} removes: {lost.join(", ")}.
           </p>
         )}
 
         {extra.length > 0 && (
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-surface-2/45 p-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 phone:grid-cols-1">
             {extra.map((label) => (
               <Field key={label} label={label} error={label === "Port" ? errors.port : undefined}>
                 <Input
@@ -607,15 +561,43 @@ export function SecretFormModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Notes" hint="Anything helpful for you later.">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 phone:grid-cols-1">
+          <Field label="Project">
+            <Input
+              value={project}
+              list="envryn-projects"
+              onChange={(event) => setProject(event.target.value)}
+              placeholder="New or existing"
+            />
+            <datalist id="envryn-projects">
+              {projects.map((p) => (
+                <option key={p.id} value={p.name} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Environment">
+            <Select
+              value={environment}
+              onChange={(event) => setEnvironment(event.target.value as Environment)}
+            >
+              {environmentOrder.map((env) => (
+                <option key={env} value={env}>
+                  {environmentLabel(env)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 phone:grid-cols-1">
+          <Field label="Notes">
             <Input
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
               placeholder="Optional"
             />
           </Field>
-          <Field label="Tags" hint="Comma separated. For example: work, backend.">
+          <Field label="Tags" hint="Separate them with commas.">
             <Input
               value={tags}
               onChange={(event) => setTags(event.target.value)}
@@ -624,26 +606,15 @@ export function SecretFormModal({
           </Field>
         </div>
 
-        <Field
-          label="Expires"
-          hint="Optional, for keys that stop working after a while. Envryn flags it as the date nears."
-        >
-          <div className="flex items-center gap-2">
+        <Field label="Expires" hint="Envryn flags the secret in the list two weeks before.">
+          <div className="flex items-center gap-4">
             <Input
               type="date"
               value={expiresDate}
               onChange={(event) => setExpiresDate(event.target.value)}
-              className="max-w-[190px]"
+              className="sm:max-w-[190px] phone:max-w-none"
             />
-            {expiresDate && (
-              <button
-                type="button"
-                onClick={() => setExpiresDate("")}
-                className="text-[11px] text-primary hover:text-foreground"
-              >
-                Clear
-              </button>
-            )}
+            {expiresDate && <TextButton onClick={() => setExpiresDate("")}>Clear</TextButton>}
           </div>
         </Field>
       </div>

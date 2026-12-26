@@ -514,9 +514,8 @@ test("creates a vault through the real responsive UI", async ({ page }, testInfo
   const mobile = testInfo.project.name === "android-chromium";
   if (mobile) {
     await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
-    await expect(page.getByLabel("Filter by secret category")).toBeVisible();
-    await expect(page.locator(".desktop-category-tabs")).toBeHidden();
-    const add = page.getByRole("button", { name: "Add", exact: true });
+    await expect(page.getByRole("navigation", { name: "Vault" })).toBeHidden();
+    const add = page.getByRole("button", { name: "Add secret", exact: true });
     await expect(add).toBeVisible();
     await add.click();
     const addDialog = page.getByRole("dialog");
@@ -530,7 +529,8 @@ test("creates a vault through the real responsive UI", async ({ page }, testInfo
     );
     await addDialog.getByRole("button", { name: "Close" }).click();
   } else {
-    await expect(page.getByText("My vault")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Vault" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeHidden();
   }
 
   await navigateFromVault(page, mobile, "Sync");
@@ -564,12 +564,14 @@ test("creates and opens a real project, with a mobile-sized dialog", async ({ pa
   await expect(page).toHaveURL(/\/vault\/projects\/00000000-0000-4000-8000-000000000001/);
   await expect(page.getByText("Mobile API", { exact: true })).toBeVisible();
   await expect(page.getByText("No secrets yet")).toBeVisible();
-  // Touch screens have no hover, so the rename and delete controls must be
-  // visible without it -- a hover-only (opacity 0) control is unreachable.
-  if (mobile) {
-    await expect(page.getByRole("button", { name: "Rename project" })).toHaveCSS("opacity", "1");
-    await expect(page.getByRole("button", { name: "Delete project" })).toHaveCSS("opacity", "1");
-  }
+  // Touch screens have no hover, so renaming and deleting are in a menu that is
+  // always on show, and big enough for a finger.
+  const options = page.getByRole("button", { name: "Project options" });
+  await expect(options).toHaveCSS("opacity", "1");
+  if (mobile) expect((await options.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await options.click();
+  await expect(page.getByRole("menuitem", { name: "Rename project" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete project" })).toBeVisible();
 });
 
 test("onboarding and join screens have no serious accessibility violations", async ({ page }) => {
@@ -648,7 +650,7 @@ test("creates, reveals, edits, persists, searches, and deletes a structured desk
   await reopened.getByRole("button", { name: "Cancel" }).click();
 
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder("Search by name, project, environment, or type").fill("PostgreSQL");
+  await page.getByPlaceholder("Search by name, project, or type").fill("PostgreSQL");
   await expect(page.getByText("QA PostgreSQL", { exact: true }).first()).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -674,7 +676,7 @@ test("persists desktop settings and exercises Windows unlock, auto-sync, and pas
   await createDisposableVault(page);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("Version 1.0.0")).toBeVisible();
+  await expect(page.getByText("Version 1.1.0")).toBeVisible();
 
   await page.getByLabel("Auto-lock the vault").selectOption("15");
   await page.getByLabel("Clear clipboard after copying").selectOption("60");
@@ -799,10 +801,9 @@ test("validates, creates, and restores encrypted backups through the desktop UI"
 test("renames, inspects, and revokes a trusted desktop device", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Windows desktop flow");
   await createDisposableVault(page);
-  await page.getByRole("link", { name: "Trusted devices", exact: true }).click();
-  await expect(page.getByText("1 approved device")).toBeVisible();
-  await page.getByRole("button", { name: /QA Laptop/ }).click();
-  await expect(page.locator(".device-detail-panel")).toContainText("AB:AB:AB:AB");
+  await page.getByRole("link", { name: "Devices", exact: true }).click();
+  await page.getByRole("button", { name: /^QA Laptop/ }).click();
+  await expect(page.locator(".device-panel")).toContainText("AB:AB:AB:AB");
   await page.getByRole("button", { name: "Rename" }).click();
   await page.getByLabel("Device name").fill("Renamed QA Laptop");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -812,13 +813,13 @@ test("renames, inspects, and revokes a trusted desktop device", async ({ page },
   const confirm = page.getByRole("dialog", { name: "Revoke Renamed QA Laptop?" });
   await expect(confirm).toContainText("keeps the copy of the vault it already has");
   await confirm.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText("1 approved device")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Renamed QA Laptop/ })).toBeVisible();
   await page.getByRole("button", { name: "Revoke device" }).click();
   await page
     .getByRole("dialog", { name: "Revoke Renamed QA Laptop?" })
     .getByRole("button", { name: "Revoke device" })
     .click();
-  await expect(page.getByText("No devices paired yet. Pair one to start syncing.")).toBeVisible();
+  await expect(page.getByText("No devices paired yet")).toBeVisible();
 });
 
 test("opens and cancels the desktop manual pairing session with local address details", async ({
@@ -826,7 +827,7 @@ test("opens and cancels the desktop manual pairing session with local address de
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium", "Windows desktop flow");
   await createDisposableVault(page);
-  await page.getByRole("link", { name: "Trusted devices", exact: true }).click();
+  await page.getByRole("link", { name: "Devices", exact: true }).click();
   await page.getByRole("button", { name: "Pair a device" }).click();
   const dialog = page.getByRole("dialog", { name: "Pair a device" });
   await expect(dialog.getByText("482731", { exact: true })).toBeVisible();
@@ -843,16 +844,16 @@ test("syncs an online trusted device and resolves both conflict choices", async 
   await createDisposableVault(page);
   await page.getByRole("link", { name: /^Sync/ }).click();
   await expect(page.getByText("Online", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 pending review")).toBeVisible();
+  await expect(page.getByText("2 edits to review")).toBeVisible();
   await page.getByRole("button", { name: "Sync now" }).click();
   await expect(page.getByText(/Sync complete.*conflicting edits found/)).toBeVisible();
   await page.getByRole("button", { name: "Discard" }).first().click();
   // Nothing is thrown away until that is confirmed.
-  await expect(page.getByText("2 pending review")).toBeVisible();
+  await expect(page.getByText("2 edits to review")).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Discard edit" }).click();
-  await expect(page.getByText("1 pending review")).toBeVisible();
-  await page.getByRole("button", { name: "Keep as new secret" }).click();
-  await expect(page.getByText(/pending review/)).toHaveCount(0);
+  await expect(page.getByText("1 edit to review")).toBeVisible();
+  await page.getByRole("button", { name: "Keep both" }).click();
+  await expect(page.getByText(/to review/)).toHaveCount(0);
   await expect(page.getByText("Everything is up to date.")).toBeVisible();
 });
 
@@ -869,11 +870,16 @@ test("explains when no trusted desktop device can be synced", async ({ page }, t
     state.discoveredPeers.splice(0);
   });
   await page.getByRole("link", { name: /^Sync/ }).click();
-  await expect(
-    page.getByText("No trusted devices yet. Pair a device to start syncing."),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Sync now" }).click();
-  await expect(page.getByText("No trusted devices found on this network")).toBeVisible();
+  // The two waiting conflicts can still be settled without a device.
+  await expect(page.getByText("2 edits to review")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync now" })).toHaveCount(0);
+  for (const left of [1, 0]) {
+    await page.getByRole("button", { name: "Keep both" }).first().click();
+    await expect(page.getByRole("button", { name: "Keep both" })).toHaveCount(left);
+  }
+  await expect(page.getByText("Nothing to sync with yet")).toBeVisible();
+  await page.getByRole("link", { name: "Go to devices" }).click();
+  await expect(page.getByRole("button", { name: "Pair a device" })).toBeVisible();
 });
 
 test("shows a desktop sync failure and succeeds after retry", async ({ page }, testInfo) => {
@@ -899,7 +905,7 @@ test("shows a desktop sync failure and succeeds after retry", async ({ page }, t
     state.discoveredPeers[0]!.addresses = ["192.0.2.25"];
   });
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("Everything is up to date.")).toBeVisible();
+  await expect(page.getByText("Synced just now")).toBeVisible();
   await expect(page.getByText("Sync could not complete for one or more devices.")).toHaveCount(0);
 });
 
@@ -1073,9 +1079,8 @@ test("deletes a project and its secrets after confirming", async ({ page }, test
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("e.g. Rescripto").fill("Doomed Project");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page.getByRole("button", { name: "Delete project" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.getByRole("button", { name: "Project options" }).click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
   const confirm = page.getByRole("dialog", { name: "Delete Doomed Project?" });
   await expect(confirm.getByText(/This removes the empty project\./)).toBeVisible();
   await confirm.getByRole("button", { name: "Delete project" }).click();
@@ -1101,12 +1106,14 @@ test("renames a project and keeps its secrets attached to the stable project", a
   await add.getByPlaceholder("Paste secret value").fill("FAKE_PROJECT_API_KEY");
   await add.getByRole("button", { name: "Save secret" }).click();
 
-  await page.getByRole("button", { name: "Rename project" }).click();
+  await page.getByRole("button", { name: "Project options" }).click();
+  await page.getByRole("menuitem", { name: "Rename project" }).click();
   const titleInput = page.getByRole("heading", { level: 1 }).locator("input");
   await titleInput.fill("Cancelled Rename");
   await page.getByRole("button", { name: "Cancel rename" }).click();
   await expect(page.getByRole("heading", { name: /Original Project/ })).toBeVisible();
-  await page.getByRole("button", { name: "Rename project" }).click();
+  await page.getByRole("button", { name: "Project options" }).click();
+  await page.getByRole("menuitem", { name: "Rename project" }).click();
   await page.getByRole("heading", { level: 1 }).locator("input").fill("Renamed Project");
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("heading", { name: /Renamed Project/ })).toBeVisible();
@@ -1129,7 +1136,7 @@ test("supports desktop keyboard add, search, lock, failed unlock, and successful
   await add.getByRole("button", { name: "Save secret" }).click();
 
   await page.keyboard.press("Control+k");
-  const search = page.getByPlaceholder("Search by name, project, environment, or type");
+  const search = page.getByPlaceholder("Search by name, project, or type");
   await search.fill("keyboard qa");
   await expect(page.getByText("Keyboard Secret", { exact: true }).first()).toBeVisible();
   await page.keyboard.press("Enter");
@@ -1202,7 +1209,7 @@ test("keeps 1,000 desktop records and 50 projects searchable and usable", async 
   await expect(page.getByRole("button", { name: /^PERF_SECRET_/ })).toHaveCount(1_000);
 
   await page.keyboard.press("Control+k");
-  const search = page.getByPlaceholder("Search by name, project, environment, or type");
+  const search = page.getByPlaceholder("Search by name, project, or type");
   await page.evaluate(() => {
     const started = performance.now();
     const dialog = document.querySelector('[role="dialog"]');
@@ -1266,10 +1273,7 @@ test("keeps desktop layouts usable across release resolution and scaling equival
     );
     expect(horizontalOverflow).toBe(false);
 
-    const addButton =
-      size.width < 768
-        ? page.getByRole("button", { name: "Add", exact: true })
-        : page.getByRole("button", { name: "Add secret", exact: true });
+    const addButton = page.getByRole("button", { name: "Add secret", exact: true });
     await addButton.click();
     const dialog = page.getByRole("dialog", { name: "Add a secret" });
     const box = await dialog.boundingBox();
@@ -1309,15 +1313,9 @@ test("keeps desktop layouts usable across release resolution and scaling equival
   ).toEqual([]);
 });
 
-test("keeps messages on screen and closes the secret panel on another page", async ({
-  page,
-}, testInfo) => {
-  const mobile = testInfo.project.name !== "desktop-chromium";
+test("keeps messages on screen and closes the secret panel on another page", async ({ page }) => {
   await createDisposableVault(page);
-  await page
-    .getByRole("button", { name: mobile ? "Add" : "Add secret", exact: true })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Add secret", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a secret" });
   await dialog.getByPlaceholder("e.g. OPENAI_API_KEY").fill("PANEL_KEY");
   await dialog.getByPlaceholder("Paste secret value").fill("FAKE_PANEL_VALUE");
@@ -1351,14 +1349,14 @@ test("Android's Back button closes what is open before it leaves", async ({ page
   const exited = () => page.evaluate(() => "__ENVRYN_E2E_EXITED__" in window);
 
   await createDisposableVault(page);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add secret", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a secret" });
   await dialog.getByPlaceholder("e.g. OPENAI_API_KEY").fill("BACK_KEY");
   await dialog.getByPlaceholder("Paste secret value").fill("FAKE_BACK_VALUE");
   await dialog.getByRole("button", { name: "Save secret" }).click();
   await expect(dialog).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add secret", exact: true }).click();
   await expect(dialog).toBeVisible();
   await back();
   await expect(dialog).toHaveCount(0);
@@ -1369,6 +1367,16 @@ test("Android's Back button closes what is open before it leaves", async ({ page
   await back();
   await expect(panel).toHaveCount(0);
 
+  // A device's details are a screen of their own too.
+  await page.getByRole("link", { name: "Devices", exact: true }).click();
+  await page.getByRole("button", { name: /^QA Laptop/ }).click();
+  const device = page.locator(".device-panel");
+  await expect(device).toBeVisible();
+  await back();
+  await expect(device).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
+  await back();
+
   await navigateFromVault(page, true, "Settings");
   await back();
   await expect(page.getByRole("heading", { name: "Secrets", exact: true })).toBeVisible();
@@ -1376,6 +1384,52 @@ test("Android's Back button closes what is open before it leaves", async ({ page
 
   await back();
   await expect.poll(exited).toBe(true);
+});
+
+test("a phone filters by type, searches full screen, and has room for a finger", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "desktop-chromium", "Phone layout");
+  await createDisposableVault(page);
+  for (const [name, type] of [
+    ["PHONE_KEY", "API Key"],
+    ["Phone database", "Database"],
+  ] as const) {
+    await page.getByRole("button", { name: "Add secret", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a secret" });
+    await dialog.getByPlaceholder("e.g. OPENAI_API_KEY").fill(name);
+    await dialog.getByLabel("What kind is it?").selectOption(type);
+    await dialog.getByPlaceholder("Paste secret value").fill("FAKE_VALUE");
+    await dialog.getByRole("button", { name: "Save secret" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  const key = page.getByRole("button", { name: /^PHONE_KEY/ });
+  const database = page.getByRole("button", { name: /^Phone database/ });
+  await page.getByRole("button", { name: "Databases", exact: true }).click();
+  await expect(database).toBeVisible();
+  await expect(key).toHaveCount(0);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(key).toBeVisible();
+
+  await motionSettled(page);
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll("main button, main a, main select, nav a, nav button")]
+      .map((element) => ({
+        name: element.getAttribute("aria-label") ?? element.textContent,
+        box: element.getBoundingClientRect(),
+      }))
+      .filter(({ box }) => box.width > 0 && (box.width < 44 || box.height < 44))
+      .map(({ name }) => name),
+  );
+  expect(small).toEqual([]);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  expect((await search.boundingBox())!.width).toBe(page.viewportSize()!.width);
+  await page.getByLabel("Search the vault").fill("phone_key");
+  await search.getByRole("option", { name: /^PHONE_KEY/ }).click();
+  await expect(page.locator(".secret-panel")).toContainText("PHONE_KEY");
 });
 
 test("going back from the vault never shows an unlock screen over an open vault", async ({

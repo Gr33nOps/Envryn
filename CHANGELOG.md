@@ -2,6 +2,19 @@
 
 Notable user-facing changes are recorded here. Envryn follows semantic versioning.
 
+## 1.1.0 - 2026-12-26
+
+Both apps are redesigned, with the colours, typeface and mark of the website.
+
+- Android: tabs along the bottom, type filters, full-screen search, and the main button of each page within reach of the thumb. An open secret or device is its own screen.
+- Windows: a denser list, search and Lock in the sidebar, and details beside the list that stay usable in the smallest window.
+- Trusted devices is now called Devices. Renaming and deleting a project are in its options menu.
+- The add and edit forms start with the name and value, and every field has a visible label.
+- Sync shows how many edits need a decision, and does not claim to be up to date while some are waiting.
+- Higher text contrast and larger touch targets.
+- Dates older than a month are shown in months or years.
+- No white flash on start, and Android's status bar icons stay readable in light mode.
+
 ## 1.0.0 - 2026-12-25
 
 The first stable release.

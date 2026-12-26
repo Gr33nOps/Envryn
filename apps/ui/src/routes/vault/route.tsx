@@ -2,7 +2,6 @@ import * as React from "react";
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
-import { Search, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Sidebar } from "@/components/envryn/Sidebar";
 import { SecretPanel } from "@/components/envryn/SecretPanel";
@@ -10,11 +9,10 @@ import { SecretFormModal } from "@/components/envryn/SecretForm";
 import { SearchPalette } from "@/components/envryn/SearchPalette";
 import { EnvImportModal } from "@/components/envryn/EnvImportModal";
 import { MobileNavigation } from "@/components/envryn/MobileNavigation";
-import { Wordmark } from "@/components/envryn/Logo";
 import { Button, EmptyState } from "@/components/envryn/ui";
 import { VaultUIContext, type ImportPreset } from "@/components/envryn/vault-context";
 import { type Secret } from "@/lib/envryn-data";
-import { useClearVaultCache, useSecrets, useSettings, useVaultStatus } from "@/lib/use-vault";
+import { useClearVaultCache, useSecrets, useSettings } from "@/lib/use-vault";
 import { copySecret } from "@/lib/vault-actions";
 import { IpcError, isTauri, syncListenStart, syncListenStop, vaultLock } from "@/lib/ipc";
 import { useAutoSync } from "@/lib/auto-sync";
@@ -24,45 +22,6 @@ import { hiddenByFilePicker, isAndroidClient } from "@/lib/platform";
 export const Route = createFileRoute("/vault")({
   component: VaultLayout,
 });
-
-function TopBar({ onSearch }: Readonly<{ onSearch: () => void }>) {
-  return (
-    <header className="vault-topbar titlebar flex h-[50px] shrink-0 items-center gap-3 border-b border-border bg-background px-4">
-      <Wordmark className="mobile-wordmark" size={25} />
-      <button
-        type="button"
-        aria-keyshortcuts="Control+K"
-        className="topbar-search group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2 md:max-w-[420px]"
-        onClick={onSearch}
-      >
-        <Search className="size-3.5 text-subtle-foreground" />
-        <span className="flex-1 truncate text-[11.5px] text-muted-foreground">
-          Search everywhere
-        </span>
-        <span className="kbd">Ctrl K</span>
-      </button>
-    </header>
-  );
-}
-
-/** Secrets missing from the list are the one thing a vault must never keep quiet about. */
-function UnreadableNotice() {
-  const count = useVaultStatus().data?.unreadable_records ?? 0;
-  if (count === 0) return null;
-  return (
-    <div
-      role="alert"
-      className="flex items-start gap-2 border-b border-warning/35 bg-warning/10 px-4 py-2.5 text-[12px] text-warning"
-    >
-      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-      <p>
-        {count === 1 ? "1 secret" : `${count} secrets`} could not be read and{" "}
-        {count === 1 ? "is" : "are"} missing from this list. The stored data may be damaged. If you
-        have a backup, keep it safe and restore from it.
-      </p>
-    </div>
-  );
-}
 
 /**
  * Lock after inactivity, and when Envryn goes to the background.
@@ -311,40 +270,38 @@ function VaultLayout() {
   let page = <Outlet />;
   if (secretsQuery.isPending || locked) {
     page = (
-      <p role="status" className="px-5 py-10 text-center text-[12.5px] text-muted-foreground">
+      <p role="status" className="py-[14vh] text-center text-sm text-muted-foreground">
         Opening your vault...
       </p>
     );
   } else if (!secrets) {
     page = (
-      <div className="px-5 py-10">
-        <EmptyState
-          title="Your secrets could not be loaded"
-          body={listError?.message ?? "Something went wrong. Your vault is unaffected."}
-          action={
-            <Button variant="primary" onClick={() => void secretsQuery.refetch()}>
-              Try again
-            </Button>
-          }
-        />
-      </div>
+      <EmptyState
+        title="Your secrets could not be loaded"
+        body={listError?.message ?? "Something went wrong. Your vault is unaffected."}
+        action={
+          <Button variant="primary" onClick={() => void secretsQuery.refetch()}>
+            Try again
+          </Button>
+        }
+      />
     );
   }
 
   return (
     <VaultUIContext.Provider value={ctx}>
-      <div className="app-frame flex h-full flex-col overflow-hidden bg-background">
+      <div className="flex h-full flex-col overflow-hidden">
         <div className="flex min-h-0 flex-1">
-          <Sidebar onLock={lock} />
-          <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <TopBar onSearch={() => setSearchOpen(true)} />
-            <UnreadableNotice />
-            <div className="min-h-0 flex-1 overflow-y-auto">{page}</div>
+          <Sidebar onLock={lock} onSearch={() => setSearchOpen(true)} />
+          {/* The page is a sheet inside the frame that the title bar and the
+              sidebar make. A phone has no frame. */}
+          <main className="min-w-0 flex-1 overflow-y-auto bg-background md:rounded-tl-xl phone:rounded-none">
+            {page}
           </main>
           {selected && <SecretPanel key={selected.id} secret={selected} />}
         </div>
+        <MobileNavigation onLock={lock} />
       </div>
-      <MobileNavigation onLock={lock} />
       <SecretFormModal
         open={formOpen}
         onOpenChange={setFormOpen}

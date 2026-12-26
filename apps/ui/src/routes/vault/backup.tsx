@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Archive, FileDown, RotateCcw, ShieldCheck } from "lucide-react";
+import { FileDown, RotateCcw } from "lucide-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { PageBody, PageHeader } from "@/components/envryn/PageHeader";
 import { Button, Field, FormError, Input, Modal } from "@/components/envryn/ui";
 import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
 import { backupCreate, backupRestore, IpcError } from "@/lib/ipc";
@@ -76,7 +77,7 @@ function CreateBackupModal({
       keepOpen
       onSubmit={() => void create()}
       title="Create encrypted backup"
-      description="Choose a password for this backup, separate from your vault password. Envryn cannot recover a lost backup password. You'll pick where to save the file next."
+      description="Choose a password for this backup. Envryn cannot recover it if you lose it. You pick where to save the file next."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -177,7 +178,7 @@ function RestoreBackupModal({
       keepOpen
       onSubmit={() => void restore()}
       title="Restore from backup"
-      description="This replaces the vault currently on this device. The existing vault file is kept, renamed aside with a timestamp, not deleted. You'll choose the backup file next."
+      description="This replaces the vault on this device. The current vault file is kept beside it under another name. You choose the backup file next."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -188,13 +189,6 @@ function RestoreBackupModal({
       }
     >
       <div className="space-y-4">
-        <div className="rounded-md border border-warning/35 bg-warning/10 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
-          <p className="font-medium text-warning">Restoring replaces the current vault.</p>
-          <p className="mt-1">
-            Choose a new master password below. Restoring does not reuse the backup's password or
-            the current vault's password. Paired devices have to be paired again afterwards.
-          </p>
-        </div>
         <FormError>{errors.form}</FormError>
         <Field label="Backup password" error={errors.backup}>
           <Input
@@ -209,7 +203,11 @@ function RestoreBackupModal({
           />
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="New master password" hint="At least 8 characters." error={errors.next}>
+          <Field
+            label="New master password"
+            hint="At least 8 characters, for opening the vault on this device."
+            error={errors.next}
+          >
             <Input
               type="password"
               invalid={Boolean(errors.next)}
@@ -252,66 +250,32 @@ function Backup() {
   }
 
   return (
-    <div className="min-h-full bg-background">
-      <div className="content-wrap content-wrap--narrow">
-        <header className="page-hero">
-          <div>
-            <p className="breadcrumb">
-              Vault <span>/</span> Backup
-            </p>
-            <h1 className="mt-3 text-[22px] font-semibold tracking-[-0.035em]">Backup</h1>
-            <p className="mt-1.5 max-w-[54ch] text-[12.5px] text-muted-foreground">
-              Keep an encrypted copy of your vault somewhere safe.
-            </p>
-          </div>
-          <Button variant="primary" size="lg" onClick={() => setCreating(true)}>
+    <>
+      <PageHeader title="Backup" />
+      <PageBody className="space-y-8">
+        <section>
+          <h2 className="text-base font-semibold">Make a backup</h2>
+          <p className="mt-1 max-w-[62ch] text-sm text-muted-foreground">
+            Saves an encrypted copy of everything in this vault to a file you choose. The file gets
+            a password of its own. Envryn cannot recover that password, so keep it somewhere safe.
+          </p>
+          <Button variant="primary" className="mt-4 phone:w-full" onClick={() => setCreating(true)}>
             <FileDown />
             Back up now
           </Button>
-        </header>
-
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="overflow-hidden rounded-lg border border-border bg-surface">
-            <div className="flex items-start gap-3 border-b border-border px-4 py-4">
-              <span className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-                <Archive className="size-4" />
-              </span>
-              <div>
-                <p className="text-[13px] font-medium">Encrypted backup</p>
-                <p className="mt-1 text-[11.5px] text-muted-foreground">
-                  Each backup is a file, and you choose where it goes. Envryn keeps no list of them.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 px-4 py-3">
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                <FileDown />
-                Back up now
-              </Button>
-              <Button onClick={() => setRestoring(true)}>
-                <RotateCcw />
-                Restore
-              </Button>
-              <span className="self-center text-[11px] text-subtle-foreground">
-                Restore replaces this vault
-              </span>
-            </div>
-          </div>
-          <div className="rounded-lg border border-border bg-surface p-4">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-              <div>
-                <p className="text-[12px] font-medium">How backup protection works</p>
-                <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                  Your backup is protected by its own password, independent of your vault's master
-                  password and this vault's encryption key. Envryn cannot recover it if you forget
-                  it.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+        </section>
+        <section className="border-t border-border pt-6">
+          <h2 className="text-base font-semibold">Restore a backup</h2>
+          <p className="mt-1 max-w-[62ch] text-sm text-muted-foreground">
+            Replaces the vault on this device with the one in a backup file. You will need that
+            backup's password, and your devices have to be paired again afterwards.
+          </p>
+          <Button className="mt-4 phone:w-full" onClick={() => setRestoring(true)}>
+            <RotateCcw />
+            Restore
+          </Button>
+        </section>
+      </PageBody>
 
       <CreateBackupModal open={creating} onOpenChange={setCreating} />
       <RestoreBackupModal
@@ -319,6 +283,6 @@ function Backup() {
         onOpenChange={setRestoring}
         onRestored={handleRestored}
       />
-    </div>
+    </>
   );
 }
