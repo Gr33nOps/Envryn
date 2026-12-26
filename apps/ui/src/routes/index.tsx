@@ -36,9 +36,9 @@ type Mode = "loading" | "unlock" | "create" | "join";
 const MIN_PASSWORD = 8;
 
 /**
- * The door to the vault: a solid field of the brand's green with the mark cut
- * into it. The green takes whatever height the form leaves, so on a phone it
- * folds away when the keyboard opens.
+ * The door to the vault: the mark beside the form, or above it on a phone. The
+ * mark takes whatever height the form leaves, so it shrinks when the keyboard
+ * opens.
  */
 function Door({
   title,
@@ -47,8 +47,8 @@ function Door({
 }: Readonly<{ title: string; body: string; children: React.ReactNode }>) {
   return (
     <main className="flex h-full bg-background phone:flex-col phone:overflow-y-auto">
-      <div className="flex w-[42%] shrink-0 items-center justify-center overflow-hidden bg-primary phone:min-h-[calc(112px+var(--safe-top))] phone:w-full phone:flex-1 phone:basis-0 phone:pt-[var(--safe-top)]">
-        <LogoMark className="h-[min(46vh,320px)] text-primary-foreground phone:h-[62%] phone:max-h-[220px]" />
+      <div className="flex w-[42%] shrink-0 items-center justify-center overflow-hidden border-r border-border bg-chrome phone:min-h-[calc(112px+var(--safe-top))] phone:w-full phone:flex-1 phone:basis-0 phone:border-0 phone:bg-background phone:pt-[var(--safe-top)]">
+        <LogoMark className="h-[min(30vh,180px)] phone:h-[56%] phone:max-h-[132px]" />
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
         <div className="flex min-h-full items-center px-[clamp(32px,7vw,96px)] py-8 phone:block phone:px-6 phone:pb-[calc(24px+var(--safe-bottom))] phone:pt-7">

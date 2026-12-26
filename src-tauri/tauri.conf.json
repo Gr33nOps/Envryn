@@ -20,7 +20,7 @@
         "resizable": true,
         "center": true,
         "theme": "Dark",
-        "backgroundColor": "#062116",
+        "backgroundColor": "#0c0c0c",
         "decorations": false,
         "shadow": false,
         "dragDropEnabled": false
