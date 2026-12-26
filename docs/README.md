@@ -1,6 +1,6 @@
 # Envryn documentation
 
-This is the best starting point if you want to understand how Envryn works, how it is tested, or how to prepare a release.
+How Envryn works, how it is tested, and how a release is made.
 
 ## For users
 
@@ -20,7 +20,7 @@ This is the best starting point if you want to understand how Envryn works, how 
 - [Cryptography](CRYPTOGRAPHY.md)
 - [Security invariants](SECURITY_INVARIANTS.md)
 
-The historical [audit report](audits/AUDIT_REPORT.md) and [remediation report](audits/SECURITY_REMEDIATION_REPORT.md) record how the current controls were developed. When those reports conflict with current code or CI, the current guides and repository configuration are authoritative.
+The internal reviews from August 2026 covered version 0.1.9 and are no longer kept here. You can still read them in the [1.1.0 source](https://github.com/Gr33nOps/Envryn/tree/v1.1.0/docs/audits).
 
 ## Project operations
 
@@ -30,7 +30,5 @@ The historical [audit report](audits/AUDIT_REPORT.md) and [remediation report](a
 - [Release signing](releasing/RELEASE_SIGNING.md)
 - [Release checklist](releasing/RELEASE_CHECKLIST.md)
 - [Clean-VM test checklist](releasing/CLEAN_VM_TEST_CHECKLIST.md)
-- [Security architecture](security/SECURITY_ARCHITECTURE.md)
-- [Security checklist](security/SECURITY_CHECKLIST.md)
 
-If a document is wrong or unclear, please open a documentation issue. Good documentation is part of the product, not an afterthought.
+If something here is wrong or unclear, please open an issue.

@@ -29,7 +29,7 @@ The first stable release.
 - Fixed a low-contrast button and two controls that screen readers announced differently from their visible text.
 - Updated the app framework, interface and networking libraries. Several unmaintained libraries are no longer included.
 
-## 0.2.1-beta - 2026-12-24
+## 0.2.1 - 2026-12-24
 
 ### Safer
 
@@ -50,7 +50,7 @@ The first stable release.
 - Search, forms and menus work properly with a keyboard and a screen reader, and very small text is larger.
 - Large vaults scroll and filter faster.
 
-## 0.2.0-beta - 2026-09-24
+## 0.2.0 - 2026-09-24
 
 ### Local AI removed: a faster, lighter app
 

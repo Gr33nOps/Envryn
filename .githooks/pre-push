@@ -1,8 +1,6 @@
 #!/bin/sh
-# Full local security gate, run before every push. This is what "the
-# security gate" refers to in docs/audits/AUDIT_REPORT.md and docs/security/SECURITY_CHECKLIST.md --
-# its job is to catch a regression (AI-generated or otherwise) before it
-# ever reaches the remote, not just rely on CI to notice after the fact.
+# Full local gate, run before every push, so a regression is caught here
+# rather than by CI after the fact.
 #
 # Mirrors .github/workflows/ci.yml's `rust` and `frontend` jobs as closely
 # as a local machine reasonably can (no cargo-deny/cargo-audit here --

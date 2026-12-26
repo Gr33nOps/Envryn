@@ -21,7 +21,7 @@ Pull requests run the same free tools from `.github/workflows/ci.yml`, plus GitH
 With Docker running:
 
 ```powershell
-npm run security:scan-apk -- .\target\release\Envryn_0.1.9_android-universal.apk
+npm run security:scan-apk -- .\target\release\Envryn_1.1.0_android-universal.apk
 ```
 
 This starts MobSF bound only to `127.0.0.1`, uses an ephemeral random API key, stores the JSON report under ignored `target/security/`, and removes the container afterward.

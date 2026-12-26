@@ -39,8 +39,7 @@ what "the real download" looks like.
    (`github.com/Gr33nOps/Envryn/releases`) - never from a link in an email, a search result, or
    any third-party mirror. This project has one authoritative distribution point.
 2. **Verify the SHA-256 checksum before running anything.** Every release's notes publish the
-   checksum for each artifact (MSI and NSIS `.exe`) - this project's own convention, matching how
-   `audits/SECURITY_REMEDIATION_REPORT.md` and this pass's own build verification already record them.
+   checksum for each artifact (MSI and NSIS `.exe`).
    On Windows:
    ```powershell
    Get-FileHash .\Envryn_x.y.z_x64-setup.exe -Algorithm SHA256
