@@ -213,8 +213,8 @@ for (const folder of ["values", "values-night"]) {
   const coloured = theme.replace(
     "</style>",
     [
-      '    <item name="android:windowBackground">#062116</item>',
-      '        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#062116</item>',
+      '    <item name="android:windowBackground">#0c0c0c</item>',
+      '        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#0c0c0c</item>',
       "    </style>",
     ].join("\n"),
   );

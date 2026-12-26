@@ -100,26 +100,27 @@
   --row: 44px;
   --gutter: 20px;
 
-  /* The brand's pine is #04291a. The app sits just below it. */
-  --chrome: #031a11;
-  --background: #062116;
-  --surface: #0a2b1d;
-  --surface-2: #103626;
-  --surface-3: #184532;
+  /* Neutral black, which is easy on the eyes for hours. Green is kept for the
+     mark, the main action and what is selected. */
+  --chrome: #060606;
+  --background: #0c0c0c;
+  --surface: #151515;
+  --surface-2: #1e1e1e;
+  --surface-3: #282828;
 
-  --foreground: #ecf6f0;
-  --muted-foreground: #b1cabd;
-  --subtle-foreground: #94b3a3;
+  --foreground: #e6e6e6;
+  --muted-foreground: #b0b0b0;
+  --subtle-foreground: #969696;
 
-  --border: #1a4030;
-  --border-strong: #33604c;
-  --input: #55806c;
+  --border: #262626;
+  --border-strong: #434343;
+  --input: #6c6c6c;
 
   /* Brand green, sampled from the Envryn mark. */
   --primary: #00b24c;
   --primary-hover: #14c661;
   --primary-active: #00a044;
-  --primary-foreground: #04291a;
+  --primary-foreground: #04140b;
   --primary-muted: rgb(0 178 76 / 20%);
 
   --destructive: #ff9384;

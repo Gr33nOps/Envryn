@@ -4,7 +4,7 @@ Notable user-facing changes are recorded here. Envryn follows semantic versionin
 
 ## 1.1.0 - 2026-12-26
 
-Both apps are redesigned, with the colours, typeface and mark of the website.
+Both apps are redesigned, in black with Envryn's green, and the typeface and mark of the website.
 
 - Android: tabs along the bottom, type filters, full-screen search, and the main button of each page within reach of the thumb. An open secret or device is its own screen.
 - Windows: a denser list, search and Lock in the sidebar, and details beside the list that stay usable in the smallest window.
