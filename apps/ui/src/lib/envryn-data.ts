@@ -66,6 +66,8 @@ export interface Project {
 export interface Device {
   id: string;
   name: string;
+  /** Whether someone chose that name. Pairing only tells us the other device's id. */
+  named: boolean;
   status: "Trusted" | "Offline" | "Syncing";
   lastSync: string;
   fingerprint: string;

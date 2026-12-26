@@ -188,12 +188,19 @@ function TrustedDevices() {
   const [renaming, setRenaming] = React.useState(false);
   const [name, setName] = React.useState("");
 
-  const pairing = usePairingSession(() => void devicesQuery.refetch());
+  const pairing = usePairingSession(() => {
+    const known = new Set(devices.map((device) => device.id));
+    void devicesQuery.refetch().then(({ data }) => {
+      // Straight on to naming it, while it is clear which device this is.
+      const added = data?.find((device) => !device.named && !known.has(device.id));
+      if (added) openDetails(added);
+    });
+  });
 
   function openDetails(device: Device) {
     setDetail(device);
-    setName(device.name);
-    setRenaming(false);
+    setName(device.named ? device.name : "");
+    setRenaming(!device.named);
   }
 
   // The list refetches after a rename/revoke; keep the open detail panel in
@@ -219,7 +226,11 @@ function TrustedDevices() {
 
   async function saveRename() {
     if (!detail) return;
-    const nextName = name.trim() || detail.name;
+    const nextName = name.trim();
+    if (!nextName) {
+      setRenaming(false);
+      return;
+    }
     try {
       await renameDevice.mutateAsync({ deviceId: detail.deviceId, name: nextName });
       setRenaming(false);
@@ -326,7 +337,12 @@ function TrustedDevices() {
               }}
             >
               <Field label="Device name" className="min-w-0 flex-1">
-                <Input value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+                <Input
+                  value={name}
+                  autoFocus
+                  placeholder="e.g. Work laptop"
+                  onChange={(event) => setName(event.target.value)}
+                />
               </Field>
               <Button type="submit" variant="primary" loading={renameDevice.isPending}>
                 Save
@@ -406,8 +422,7 @@ function TrustedDevices() {
                   {pairing.sas?.peer_fingerprint_display}
                 </CodeBox>
                 <p role="status" className="max-w-[42ch] text-center text-sm text-muted-foreground">
-                  {pairing.sas?.peer_device_id} wants to join. Trust it only if it shows this same
-                  code.
+                  A new device wants to join. Trust it only if it shows this same code.
                 </p>
                 <div className="w-full">
                   <Field label="Your current master password">

@@ -422,9 +422,13 @@ function toDisplayFingerprint(hex: string): string {
  * live reachability on top via a separate browse when the user asks to sync.
  */
 function toDevice(device: ipc.TrustedDevice): Device {
+  const named = device.name !== device.device_id;
   return {
     id: device.device_id,
-    name: device.name,
+    name: named
+      ? device.name
+      : `Unnamed device ${device.fingerprint_hex.slice(0, 4).toUpperCase()}`,
+    named,
     status: "Trusted",
     lastSync: device.last_sync_ms ? relative(device.last_sync_ms) : "Never",
     fingerprint: toDisplayFingerprint(device.fingerprint_hex),
