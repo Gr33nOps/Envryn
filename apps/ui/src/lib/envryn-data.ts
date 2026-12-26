@@ -75,6 +75,11 @@ export interface Device {
   added: string;
 }
 
+/** When a device last synced, as a sentence. */
+export function lastSyncText({ lastSync }: Pick<Device, "lastSync">): string {
+  return lastSync === "Never" ? "Not synced yet" : `Last synced ${lastSync.toLowerCase()}`;
+}
+
 export const secretTypes: SecretType[] = [
   "API Key",
   "Environment",

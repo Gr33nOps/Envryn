@@ -5,6 +5,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import * as ipc from "@/lib/ipc";
 import { syncResultMessage } from "@/lib/auto-sync";
+import { lastSyncText } from "@/lib/envryn-data";
 import { useConflicts, useDevices } from "@/lib/use-vault";
 import { deviceIcon } from "@/lib/secret-icons";
 import { buttonVariants } from "@/components/envryn/button-styles";
@@ -267,7 +268,7 @@ function Sync() {
                             ? offline
                             : outcome === "ok"
                               ? "Synced just now"
-                              : `Last synced ${device.lastSync}`}
+                              : lastSyncText(device)}
                         </span>
                       </span>
                       <DeviceStatusLabel outcome={outcome} syncing={syncing} online={online} />

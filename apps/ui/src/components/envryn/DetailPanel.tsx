@@ -27,7 +27,7 @@ export function DetailPanel({
     <aside
       aria-label={label}
       className={cn(
-        "flex w-[340px] shrink-0 flex-col border-l border-border bg-surface phone:fixed phone:inset-0 phone:z-40 phone:w-full phone:border-0 phone:bg-background phone:pt-[var(--safe-top)]",
+        "detail-panel flex w-[340px] shrink-0 flex-col border-l border-border bg-surface phone:fixed phone:inset-0 phone:z-40 phone:w-full phone:border-0 phone:bg-background phone:pt-[var(--safe-top)]",
         className,
       )}
     >

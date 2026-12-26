@@ -651,7 +651,8 @@ test("creates, reveals, edits, persists, searches, and deletes a structured desk
 
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder("Search by name, project, or type").fill("PostgreSQL");
-  await expect(page.getByText("QA PostgreSQL", { exact: true }).first()).toBeVisible();
+  const found = page.getByRole("dialog").getByText("QA PostgreSQL", { exact: true });
+  await expect(found.first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   await motionSettled(page);
@@ -1364,6 +1365,9 @@ test("Android's Back button closes what is open before it leaves", async ({ page
   await page.getByRole("button", { name: /^BACK_KEY/ }).click();
   const panel = page.locator(".secret-panel");
   await expect(panel).toBeVisible();
+  // The list behind it is out of reach for a screen reader as well.
+  await expect(page.getByRole("button", { name: /^BACK_KEY/ })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Devices", exact: true })).toBeHidden();
   await back();
   await expect(panel).toHaveCount(0);
 
@@ -1372,6 +1376,7 @@ test("Android's Back button closes what is open before it leaves", async ({ page
   await page.getByRole("button", { name: /^QA Laptop/ }).click();
   const device = page.locator(".device-panel");
   await expect(device).toBeVisible();
+  await expect(page.getByRole("button", { name: /^QA Laptop/ })).toBeHidden();
   await back();
   await expect(device).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();

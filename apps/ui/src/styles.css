@@ -299,6 +299,14 @@
     width: 100% !important;
   }
 
+  /* Details cover the whole screen, so what is behind them is out of reach for
+     a screen reader too. Hiding it this way keeps its scroll position. */
+  main:has(+ .detail-panel),
+  div:has(+ .detail-panel),
+  div:has(> .detail-panel) + nav {
+    visibility: hidden;
+  }
+
   /* The desktop dialog animates its transform, which would briefly pull a
      bottom sheet half off screen. Sheets slide up instead. */
   .envryn-modal {

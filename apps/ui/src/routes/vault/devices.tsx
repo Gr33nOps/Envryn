@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Check, ChevronRight, Copy, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { type Device } from "@/lib/envryn-data";
+import { lastSyncText, type Device } from "@/lib/envryn-data";
 import * as ipc from "@/lib/ipc";
 import { deviceIcon } from "@/lib/secret-icons";
 import { useDevices, useRenameDevice, useRevokeDevice } from "@/lib/use-vault";
@@ -304,7 +304,7 @@ function TrustedDevices() {
                         {device.name}
                       </span>
                       <span className="min-w-[45%] truncate text-muted-foreground phone:text-xs">
-                        Last synced {device.lastSync}
+                        {lastSyncText(device)}
                       </span>
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-subtle-foreground phone:size-5" />
