@@ -69,7 +69,7 @@ export function MobileNavigation({ onLock }: Readonly<{ onLock: () => void }>) {
     <>
       <nav
         aria-label="Primary navigation"
-        className="z-30 hidden shrink-0 border-t border-border bg-chrome pb-[env(safe-area-inset-bottom)] phone:flex"
+        className="z-30 hidden shrink-0 border-t border-border bg-chrome pb-[var(--safe-bottom)] phone:flex"
       >
         {primaryItems.map((item) => {
           const active =
@@ -107,7 +107,7 @@ export function MobileNavigation({ onLock }: Readonly<{ onLock: () => void }>) {
           <DrawerDescription className="sr-only">
             Sync, backup, settings, and locking the vault.
           </DrawerDescription>
-          <ul className="pb-[calc(8px+env(safe-area-inset-bottom))] pt-2">
+          <ul className="pb-[calc(8px+var(--safe-bottom))] pt-2">
             {moreItems.map((item) => (
               <li key={item.to}>
                 <DrawerClose asChild>

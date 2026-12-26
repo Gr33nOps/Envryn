@@ -47,11 +47,11 @@ function Door({
 }: Readonly<{ title: string; body: string; children: React.ReactNode }>) {
   return (
     <main className="flex h-full bg-background phone:flex-col phone:overflow-y-auto">
-      <div className="flex w-[42%] shrink-0 items-center justify-center overflow-hidden bg-primary phone:min-h-[calc(112px+env(safe-area-inset-top))] phone:w-full phone:flex-1 phone:basis-0 phone:pt-[env(safe-area-inset-top)]">
+      <div className="flex w-[42%] shrink-0 items-center justify-center overflow-hidden bg-primary phone:min-h-[calc(112px+var(--safe-top))] phone:w-full phone:flex-1 phone:basis-0 phone:pt-[var(--safe-top)]">
         <LogoMark className="h-[min(46vh,320px)] text-primary-foreground phone:h-[62%] phone:max-h-[220px]" />
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
-        <div className="flex min-h-full items-center px-[clamp(32px,7vw,96px)] py-8 phone:block phone:px-6 phone:pb-[calc(24px+env(safe-area-inset-bottom))] phone:pt-7">
+        <div className="flex min-h-full items-center px-[clamp(32px,7vw,96px)] py-8 phone:block phone:px-6 phone:pb-[calc(24px+var(--safe-bottom))] phone:pt-7">
           <div className="w-full max-w-[380px] phone:mx-auto phone:max-w-[480px]">
             <h1 className="heading text-xl">{title}</h1>
             <p className="mt-2 text-sm text-muted-foreground">{body}</p>

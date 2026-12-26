@@ -59,7 +59,7 @@ export function PageHeader({
     <>
       {/* Measured, because an open secret takes a third of the window. Not on a
           phone, where the floating button must not be held inside the header. */}
-      <header className="@container sticky top-0 z-20 bg-background phone:@container-normal phone:pt-[env(safe-area-inset-top)]">
+      <header className="@container sticky top-0 z-20 bg-background phone:@container-normal phone:pt-[var(--safe-top)]">
         <div className="flex h-(--header) items-center gap-2 px-(--gutter) phone:gap-1 phone:pr-2">
           {back && (
             <Link
@@ -84,7 +84,7 @@ export function PageHeader({
                 variant="primary"
                 loading={action.loading ?? false}
                 onClick={action.onClick}
-                className="phone:fixed phone:bottom-[calc(80px+env(safe-area-inset-bottom))] phone:right-4 phone:h-14 phone:rounded-2xl phone:text-base phone:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.7)]"
+                className="phone:fixed phone:bottom-[calc(80px+var(--safe-bottom))] phone:right-4 phone:h-14 phone:rounded-2xl phone:text-base phone:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.7)]"
               >
                 {!action.loading && <action.icon />}
                 {action.label}

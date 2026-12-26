@@ -424,7 +424,7 @@ export function Modal({
           className={
             // Reversed wrapping: when both buttons cannot share a line on a phone,
             // the main one is on top.
-            "envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 phone:flex-wrap-reverse phone:pb-[calc(12px+env(safe-area-inset-bottom))] phone:[&>button]:flex-auto"
+            "envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 phone:flex-wrap-reverse phone:pb-[calc(12px+var(--safe-bottom))] phone:[&>button]:flex-auto"
           }
         >
           {footer}

@@ -105,7 +105,7 @@ export function SearchPalette({
                 }
               : undefined
           }
-          className="fixed left-1/2 top-[14%] z-50 w-full max-w-[600px] -translate-x-1/2 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] phone:inset-0 phone:flex phone:max-w-none phone:translate-x-0 phone:flex-col phone:rounded-none phone:border-0 phone:bg-background phone:pt-[env(safe-area-inset-top)]"
+          className="fixed left-1/2 top-[14%] z-50 w-full max-w-[600px] -translate-x-1/2 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] phone:inset-0 phone:flex phone:max-w-none phone:translate-x-0 phone:flex-col phone:rounded-none phone:border-0 phone:bg-background phone:pt-[var(--safe-top)]"
         >
           <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
