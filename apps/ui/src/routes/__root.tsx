@@ -87,7 +87,8 @@ function RootComponent() {
       </div>
       <ResizeBorders />
       <Toaster
-        position="bottom-right"
+        // Not the right corner: that is where the open secret has Edit and Delete.
+        position="bottom-center"
         duration={2600}
         toastOptions={{
           unstyled: true,

@@ -14,6 +14,7 @@ Both apps are redesigned, with the colours, typeface and mark of the website.
 - Higher text contrast and larger touch targets.
 - Dates older than a month are shown in months or years.
 - No white flash on start, and Android's status bar icons stay readable in light mode.
+- Android: the app icon is no longer cropped at the edges, and it follows the phone's themed icons.
 - Android: the keyboard no longer covers the lower fields and the Save button, and the system navigation bar no longer covers the app's own, on phones with an older WebView.
 
 ## 1.0.0 - 2026-12-25
