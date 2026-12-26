@@ -727,8 +727,7 @@ fn restore_fails_with_the_wrong_backup_password() {
 }
 
 /// Adversarial canary: a secret with a unique, unmistakable marker (the same
-/// style a live leak hunt would use -- see SECURITY_REMEDIATION_REPORT.md's
-/// security remediation pass) stored, then exported through `backup::create`. The
+/// style a live leak hunt would use) stored, then exported through `backup::create`. The
 /// vault file itself is already covered end-to-end by
 /// `nothing_readable_is_written_to_disk`; a backup is a *second* place this
 /// data leaves the process as bytes on disk, with its own serialisation path

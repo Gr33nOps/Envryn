@@ -39,7 +39,7 @@ vault-data/
 *.sln
 *.sw?
 
-# Dev-only model files for manual AI testing (see crates/envryn-core/tests/ai_real_model.rs)
+# Left over from the local AI removed in 0.2.0; may still hold large model files
 /.dev-models/
 
 # Dev-only native-window WebDriver tooling (see .dev-tools/webdriver-smoke.mjs)

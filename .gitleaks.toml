@@ -8,7 +8,6 @@ description = "Documented synthetic test fixtures"
 paths = [
   '''apps/ui/src/.*\.test\.ts(x)?$''',
   '''crates/.*?/tests?/.*''',
-  '''^SECURITY_REMEDIATION_REPORT\.md$''',
   '''^src/lib/envryn-data\.ts$''',
 ]
 regexes = [
