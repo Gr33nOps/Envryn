@@ -1,20 +1,9 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
-import {
-  Button,
-  Field,
-  Input,
-  Modal,
-  Panel,
-  SectionLabel,
-  Select,
-  SettingsRow,
-  Switch,
-} from "@/components/envryn/ui";
-import { buttonVariants } from "@/components/envryn/button-styles";
+import { Button, Field, Input, Modal, Select, SettingsRow, Switch } from "@/components/envryn/ui";
+import { PageBody, PageHeader } from "@/components/envryn/PageHeader";
 import { PasswordStrengthMeter } from "@/components/envryn/PasswordStrengthMeter";
 import { isAndroidClient } from "@/lib/platform";
 import { useSettings, useUpdateSettings, useVaultStatus } from "@/lib/use-vault";
@@ -29,22 +18,11 @@ import {
 
 export const Route = createFileRoute("/vault/settings")({ component: Settings });
 
-function Group({
-  label,
-  description,
-  children,
-}: Readonly<{
-  label: string;
-  description?: string;
-  children: React.ReactNode;
-}>) {
+function Group({ label, children }: Readonly<{ label: string; children: React.ReactNode }>) {
   return (
-    <section className="space-y-1.5">
-      <div>
-        <SectionLabel>{label}</SectionLabel>
-        {description && <p className="mt-1 text-[11px] text-subtle-foreground">{description}</p>}
-      </div>
-      <Panel>{children}</Panel>
+    <section>
+      <h2 className="pb-1 text-sm text-subtle-foreground">{label}</h2>
+      {children}
     </section>
   );
 }
@@ -277,220 +255,124 @@ function Settings() {
   }
 
   return (
-    <div className="min-h-full bg-background">
-      <div className="content-wrap content-wrap--narrow">
-        <header className="page-hero">
-          <div>
-            <p className="breadcrumb">
-              Vault <span>/</span> Settings
-            </p>
-            <h1 className="mt-3 text-[22px] font-semibold tracking-[-0.035em]">Settings</h1>
-            <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-              Choose how Envryn locks, syncs, and protects your vault.
-            </p>
-          </div>
-        </header>
-
+    <>
+      <PageHeader title="Settings" />
+      <PageBody className="space-y-8">
         {isError && (
-          <p role="alert" className="mb-4 text-[12px] text-destructive">
+          <p role="alert" className="text-sm text-destructive">
             Your settings could not be loaded, so they cannot be changed right now.
           </p>
         )}
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px]">
-          <div className="space-y-5">
-            <Group
-              label="Security"
-              description="These controls affect when someone can see your secret values."
-            >
-              <SettingsRow
-                label="Auto-lock the vault"
-                description={
-                  android
-                    ? "Lock after this long without touching Envryn. Leaving the app always locks it."
-                    : "Lock after this long with no keyboard or mouse activity anywhere on this PC."
+        <Group label="Security">
+          <SettingsRow
+            label="Auto-lock the vault"
+            description={
+              android
+                ? "Lock after this long without touching Envryn. Leaving the app always locks it."
+                : "Lock after this long with no keyboard or mouse activity anywhere on this PC."
+            }
+            control={
+              <Select
+                aria-label="Auto-lock the vault"
+                disabled={!settings}
+                value={String(settings?.auto_lock_minutes ?? 5)}
+                onChange={(event) =>
+                  updateSettings({ auto_lock_minutes: Number(event.target.value) })
                 }
-                control={
-                  <Select
-                    aria-label="Auto-lock the vault"
-                    disabled={!settings}
-                    value={String(settings?.auto_lock_minutes ?? 5)}
-                    onChange={(event) =>
-                      updateSettings({ auto_lock_minutes: Number(event.target.value) })
-                    }
-                    className="w-[130px]"
-                  >
-                    {withCurrent(AUTO_LOCK_OPTIONS, settings?.auto_lock_minutes).map((minutes) => (
-                      <option key={minutes} value={minutes}>
-                        {minutes} minute{minutes === 1 ? "" : "s"}
-                      </option>
-                    ))}
-                  </Select>
-                }
-              />
-              <SettingsRow
-                label="Clear clipboard after copying"
-                description="Remove secret values from the clipboard after this long."
-                control={
-                  <Select
-                    aria-label="Clear clipboard after copying"
-                    disabled={!settings}
-                    value={String(settings?.clipboard_clear_seconds ?? 30)}
-                    onChange={(event) =>
-                      updateSettings({ clipboard_clear_seconds: Number(event.target.value) })
-                    }
-                    className="w-[130px]"
-                  >
-                    {withCurrent(CLIPBOARD_OPTIONS, settings?.clipboard_clear_seconds).map(
-                      (seconds) => (
-                        <option key={seconds} value={seconds}>
-                          {seconds} seconds
-                        </option>
-                      ),
-                    )}
-                  </Select>
-                }
-              />
-              {platformAvailable && (
-                <SettingsRow
-                  label="Unlock with this Windows account"
-                  description="Skip the master password on this PC. Protected by Windows, tied to this user account. Your master password always keeps working."
-                  control={
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11.5px] text-muted-foreground">
-                        {platformEnabled ? "On" : "Off"}
-                      </span>
-                      <Switch
-                        label="Unlock with this Windows account"
-                        checked={platformEnabled}
-                        onCheckedChange={(checked) => void togglePlatformProtection(checked)}
-                      />
-                    </div>
-                  }
-                />
-              )}
-              <SettingsRow
-                label="Master password"
-                description="Change the password that opens the vault on this device. Paired devices keep their own."
-                control={
-                  <Button size="sm" onClick={() => setChangingPassword(true)}>
-                    <KeyRound />
-                    Change
-                  </Button>
-                }
-              />
-            </Group>
-
-            <Group
-              label="Devices and sync"
-              description="Devices you pair sync directly over your local network, with no account and no cloud."
-            >
-              <SettingsRow
-                label="Sync automatically"
-                description="While Envryn is open and unlocked, keep paired devices on this network in sync in the background."
-                control={
-                  <Switch
-                    label="Sync automatically"
-                    checked={settings?.auto_sync ?? true}
-                    onCheckedChange={(checked) => updateSettings({ auto_sync: checked })}
-                  />
-                }
-              />
-              <SettingsRow
-                label="Trusted devices"
-                description="Pair a new device, or rename and revoke existing ones."
-                control={
-                  <Link to="/vault/devices" className={buttonVariants({ size: "sm" })}>
-                    Manage devices <ArrowRight />
-                  </Link>
-                }
-              />
-              <SettingsRow
-                label="Sync details"
-                description="See connected devices, activity, and conflicts."
-                control={
-                  <Link to="/vault/sync" className={buttonVariants({ size: "sm" })}>
-                    View sync details <ArrowRight />
-                  </Link>
-                }
-              />
-            </Group>
-
-            <Group
-              label="Backup"
-              description="Keep a protected copy in case this device is lost or breaks."
-            >
-              <SettingsRow
-                label="Encrypted backup"
-                description="Create or restore an encrypted backup file."
-                control={
-                  <Link to="/vault/backup" className={buttonVariants({ size: "sm" })}>
-                    View backup details <ArrowRight />
-                  </Link>
-                }
-              />
-            </Group>
-
-            {!android && (
-              <Group
-                label="Keyboard shortcuts"
-                description="Shortcuts for the most common actions."
+                className="w-[132px] phone:w-[148px]"
               >
-                <SettingsRow
-                  label="Search the vault"
-                  control={<span className="kbd">Ctrl K</span>}
+                {withCurrent(AUTO_LOCK_OPTIONS, settings?.auto_lock_minutes).map((minutes) => (
+                  <option key={minutes} value={minutes}>
+                    {minutes} minute{minutes === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </Select>
+            }
+          />
+          <SettingsRow
+            label="Clear clipboard after copying"
+            description="Remove secret values from the clipboard after this long."
+            control={
+              <Select
+                aria-label="Clear clipboard after copying"
+                disabled={!settings}
+                value={String(settings?.clipboard_clear_seconds ?? 30)}
+                onChange={(event) =>
+                  updateSettings({ clipboard_clear_seconds: Number(event.target.value) })
+                }
+                className="w-[132px] phone:w-[148px]"
+              >
+                {withCurrent(CLIPBOARD_OPTIONS, settings?.clipboard_clear_seconds).map(
+                  (seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {seconds} seconds
+                    </option>
+                  ),
+                )}
+              </Select>
+            }
+          />
+          {platformAvailable && (
+            <SettingsRow
+              label="Unlock with this Windows account"
+              description="Skip the master password on this PC. Protected by Windows, tied to this user account. Your master password always keeps working."
+              control={
+                <Switch
+                  label="Unlock with this Windows account"
+                  checked={platformEnabled}
+                  onCheckedChange={(checked) => void togglePlatformProtection(checked)}
                 />
-                <SettingsRow label="Add a secret" control={<span className="kbd">Ctrl N</span>} />
-                <SettingsRow
-                  label="Copy the open secret"
-                  control={<span className="kbd">Ctrl C</span>}
-                />
-                <SettingsRow label="Lock the vault" control={<span className="kbd">Ctrl L</span>} />
-              </Group>
-            )}
+              }
+            />
+          )}
+          <SettingsRow
+            label="Master password"
+            description="Change the password that opens the vault on this device. Paired devices keep their own."
+            control={<Button onClick={() => setChangingPassword(true)}>Change</Button>}
+          />
+        </Group>
 
-            <Group label="About">
-              <SettingsRow
-                label="Envryn"
-                control={
-                  <span className="text-[12px] text-muted-foreground">
-                    Version {__ENVRYN_VERSION__}
-                  </span>
-                }
+        <Group label="Sync">
+          <SettingsRow
+            label="Sync automatically"
+            description="Keep paired devices on this network up to date while Envryn is open and unlocked."
+            control={
+              <Switch
+                label="Sync automatically"
+                checked={settings?.auto_sync ?? true}
+                onCheckedChange={(checked) => updateSettings({ auto_sync: checked })}
               />
-              <SettingsRow
-                label="Updates"
-                description="Opens the Envryn website in your browser to compare versions. Envryn itself stays offline."
-                control={
-                  <Button size="sm" onClick={() => void checkForUpdates()}>
-                    Check for updates
-                  </Button>
-                }
-              />
-            </Group>
-          </div>
-          <aside className="hidden lg:block">
-            <div className="sticky top-5 rounded-lg border border-border bg-surface p-4">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-                <div>
-                  <p className="text-[12px] font-medium">A note about sync</p>
-                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                    Every device you pair holds a full copy of your secrets, protected by its own
-                    master password. Remove the ones you no longer use.
-                  </p>
-                  <Link
-                    to="/vault/devices"
-                    className="mt-3 inline-flex items-center gap-1 text-[11.5px] text-primary hover:text-foreground"
-                  >
-                    Review devices <ArrowRight className="size-3.5" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </aside>
-        </div>
-      </div>
+            }
+          />
+        </Group>
+
+        {!android && (
+          <Group label="Keyboard shortcuts">
+            <SettingsRow label="Search the vault" control={<span className="kbd">Ctrl K</span>} />
+            <SettingsRow label="Add a secret" control={<span className="kbd">Ctrl N</span>} />
+            <SettingsRow
+              label="Copy the open secret"
+              control={<span className="kbd">Ctrl C</span>}
+            />
+            <SettingsRow label="Lock the vault" control={<span className="kbd">Ctrl L</span>} />
+          </Group>
+        )}
+
+        <Group label="About">
+          <SettingsRow
+            label="Envryn"
+            control={
+              <span className="text-sm text-muted-foreground">Version {__ENVRYN_VERSION__}</span>
+            }
+          />
+          <SettingsRow
+            label="Updates"
+            description="Opens the Envryn website in your browser. Envryn itself stays offline."
+            control={<Button onClick={() => void checkForUpdates()}>Check for updates</Button>}
+          />
+        </Group>
+      </PageBody>
 
       <EnablePlatformProtectionModal
         open={enabling}
@@ -498,6 +380,6 @@ function Settings() {
         onEnabled={() => void refreshStatus()}
       />
       <ChangePasswordModal open={changingPassword} onOpenChange={setChangingPassword} />
-    </div>
+    </>
   );
 }

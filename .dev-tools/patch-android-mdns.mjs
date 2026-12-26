@@ -175,3 +175,130 @@ if (!activity.includes("WindowManager.LayoutParams.FLAG_SECURE")) {
   writeFileSync(activityPath, hardened);
   console.log("patch-android-mdns: enabled screenshot and recent-app preview protection");
 }
+
+// Envryn is dark whatever the phone's theme is, so the clock and icons in the
+// system bars always have to be light. `enableEdgeToEdge()` alone follows the
+// phone and draws them dark on dark in light mode.
+activity = readFileSync(activityPath, "utf8");
+if (!activity.includes("SystemBarStyle.dark")) {
+  const styled = activity
+    .replace(
+      "import androidx.activity.enableEdgeToEdge",
+      "import androidx.activity.SystemBarStyle\nimport androidx.activity.enableEdgeToEdge",
+    )
+    .replace(
+      "enableEdgeToEdge()",
+      [
+        "enableEdgeToEdge(",
+        "      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),",
+        "      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),",
+        "    )",
+      ].join("\n"),
+    )
+    .replace("import android.net.wifi", "import android.graphics.Color\nimport android.net.wifi");
+  if (!styled.includes("SystemBarStyle.dark") || !styled.includes("graphics.Color")) {
+    fail("MainActivity.kt has no expected enableEdgeToEdge anchor for the system bars");
+  }
+  writeFileSync(activityPath, styled);
+  console.log("patch-android-mdns: system bar icons stay light");
+}
+
+// The window shows before the page does. Without this it is white, or black.
+// The colour is `--background` in apps/ui/src/styles.css.
+for (const folder of ["values", "values-night"]) {
+  const themePath = join(genAndroid, `app/src/main/res/${folder}/themes.xml`);
+  if (!existsSync(themePath)) fail(`no themes.xml at ${themePath}`);
+  const theme = readFileSync(themePath, "utf8");
+  if (theme.includes("android:windowBackground")) continue;
+  const coloured = theme.replace(
+    "</style>",
+    [
+      '    <item name="android:windowBackground">#062116</item>',
+      '        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#062116</item>',
+      "    </style>",
+    ].join("\n"),
+  );
+  if (coloured === theme) fail(`${themePath} has no expected <style> to colour`);
+  writeFileSync(themePath, coloured);
+  console.log(`patch-android-mdns: ${folder}/themes.xml starts in the app's own colour`);
+}
+
+// The app draws behind the system bars. WebView only makes room for the
+// keyboard from version 139, and only reports the bars from 144, so on older
+// phones the keyboard would cover the Save button and the navigation bar would
+// lie on top of the app's. The keyboard is handled here for every version, and
+// the page asks for the size of the bars (apps/ui/src/lib/safe-area.ts). What is
+// handled here is reported to WebView as zero, or newer ones would add it again.
+activity = readFileSync(activityPath, "utf8");
+if (!activity.includes("EnvrynInsets")) {
+  const insets = `  /** The room the system bars take, in CSS pixels. Read by the page. */
+  class Bars {
+    @Volatile var top = 0f
+    @Volatile var bottom = 0f
+
+    @JavascriptInterface fun top(): Float = top
+
+    @JavascriptInterface fun bottom(): Float = bottom
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    val bars = Bars()
+    webView.addJavascriptInterface(bars, "EnvrynInsets")
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
+      val barTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      val system = insets.getInsets(barTypes)
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      view.setPadding(system.left, 0, system.right, keyboard)
+      val density = resources.displayMetrics.density
+      bars.top = system.top / density
+      bars.bottom = if (keyboard > 0) 0f else system.bottom / density
+      webView.evaluateJavascript("window.dispatchEvent(new Event('envryn-insets'))", null)
+      WindowInsetsCompat.Builder(insets)
+        .setInsets(barTypes, Insets.NONE)
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+        .build()
+    }
+  }
+
+`;
+  const fitted = activity
+    .replace(
+      "import android.view.WindowManager",
+      [
+        "import android.view.WindowManager",
+        "import android.webkit.JavascriptInterface",
+        "import android.webkit.WebView",
+      ].join("\n"),
+    )
+    .replace(
+      "import androidx.activity.enableEdgeToEdge",
+      [
+        "import androidx.activity.enableEdgeToEdge",
+        "import androidx.core.graphics.Insets",
+        "import androidx.core.view.ViewCompat",
+        "import androidx.core.view.WindowInsetsCompat",
+      ].join("\n"),
+    )
+    .replace("  override fun onDestroy()", `${insets}  override fun onDestroy()`);
+  if (
+    !fitted.includes("EnvrynInsets") ||
+    !fitted.includes("import android.webkit.WebView") ||
+    !fitted.includes("import androidx.core.graphics.Insets")
+  ) {
+    fail("MainActivity.kt has no expected anchors for the window insets");
+  }
+  writeFileSync(activityPath, fitted);
+  console.log("patch-android-mdns: the page makes room for the keyboard and system bars");
+}
+
+// Android 10 only reports the keyboard as an inset to activities that resize.
+manifest = readFileSync(manifestPath, "utf8");
+if (!manifest.includes("android:windowSoftInputMode")) {
+  const resizing = manifest.replace(
+    'android:launchMode="singleTask"',
+    'android:launchMode="singleTask"\n            android:windowSoftInputMode="adjustResize"',
+  );
+  if (resizing === manifest) fail("AndroidManifest.xml has no expected launchMode anchor");
+  writeFileSync(manifestPath, resizing);
+  console.log("patch-android-mdns: the activity resizes for the keyboard");
+}

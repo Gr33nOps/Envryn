@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavigation } from "./MobileNavigation";
 
 const controls = vi.hoisted(() => ({
-  openAdd: vi.fn(),
+  conflicts: [] as unknown[],
   path: "/vault",
 }));
 
@@ -26,32 +26,40 @@ vi.mock("@/components/ui/drawer", () => ({
   DrawerTitle: ({ children }: React.PropsWithChildren) => <h2>{children}</h2>,
 }));
 
-vi.mock("./vault-context", () => ({
-  useVaultUI: () => ({ openAdd: controls.openAdd }),
+vi.mock("@/lib/use-vault", () => ({
+  useConflicts: () => ({ data: controls.conflicts }),
 }));
 
 beforeEach(() => {
-  controls.openAdd.mockClear();
+  controls.conflicts = [];
   controls.path = "/vault";
 });
 
 describe("MobileNavigation", () => {
-  it("marks the exact vault route active and opens the add flow", () => {
+  it("marks the exact vault route active", () => {
     render(<MobileNavigation onLock={() => {}} />);
     expect(screen.getByRole("link", { name: "Secrets" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Projects" })).not.toHaveAttribute("aria-current");
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(controls.openAdd).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the mobile drawer and exposes categories and vault controls", () => {
+  it("opens the sheet with the other pages and the lock", () => {
     const onLock = vi.fn();
     render(<MobileNavigation onLock={onLock} />);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByText("API & tokens")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Sync/ })).toHaveAttribute("href", "/vault/sync");
+    for (const page of ["Sync", "Backup", "Settings"]) {
+      expect(screen.getByRole("link", { name: page })).toHaveAttribute(
+        "href",
+        `/vault/${page.toLowerCase()}`,
+      );
+    }
     fireEvent.click(screen.getByRole("button", { name: /Lock vault/ }));
     expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says how many edits are waiting for a decision", () => {
+    controls.conflicts = [{}, {}];
+    render(<MobileNavigation onLock={() => {}} />);
+    expect(screen.getByRole("link", { name: /Sync/ })).toHaveTextContent("2 to review");
   });
 
   it("uses prefix matching for a nested primary route", () => {

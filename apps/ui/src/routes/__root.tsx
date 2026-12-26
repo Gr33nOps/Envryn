@@ -1,28 +1,37 @@
+import type * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, Link, createRootRouteWithContext, useRouter } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 import { TitleBar } from "@/components/envryn/TitleBar";
+import { buttonVariants } from "@/components/envryn/button-styles";
+import { Button } from "@/components/envryn/ui";
 import { ResizeBorders } from "@/components/envryn/ResizeBorders";
+
+function Message({
+  title,
+  body,
+  action,
+}: Readonly<{ title: string; body: string; action: React.ReactNode }>) {
+  return (
+    <main className="flex h-full flex-col items-center justify-center px-6 text-center">
+      <h1 className="heading text-lg">{title}</h1>
+      <p className="mt-1.5 max-w-[44ch] text-sm text-muted-foreground">{body}</p>
+      <div className="mt-5">{action}</div>
+    </main>
+  );
+}
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-full items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This screen does not exist or has been moved.
-        </p>
-        <div className="mt-6">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Go to unlock
-          </Link>
-        </div>
-      </div>
-    </div>
+    <Message
+      title="There is nothing here"
+      body="This page does not exist. Your vault is unaffected."
+      action={
+        <Link to="/vault" className={buttonVariants({ variant: "primary" })}>
+          Go to your secrets
+        </Link>
+      }
+    />
   );
 }
 
@@ -40,28 +49,21 @@ function ErrorComponent({ error, reset }: Readonly<{ error: unknown; reset: () =
   const router = useRouter();
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This screen did not load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Your vault is unaffected and remains encrypted. Try again, or lock and reopen Envryn.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Try again
-          </button>
-        </div>
-      </div>
-    </div>
+    <Message
+      title="This screen did not load"
+      body="Your vault is unaffected and stays encrypted. Try again, or lock and reopen Envryn."
+      action={
+        <Button
+          variant="primary"
+          onClick={() => {
+            void router.invalidate();
+            reset();
+          }}
+        >
+          Try again
+        </Button>
+      }
+    />
   );
 }
 
@@ -76,7 +78,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="flex h-screen flex-col overflow-hidden">
+      <div className="flex h-dvh flex-col overflow-hidden">
         <TitleBar />
         <div className="min-h-0 flex-1">
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
@@ -85,15 +87,16 @@ function RootComponent() {
       </div>
       <ResizeBorders />
       <Toaster
-        position="bottom-right"
+        // Not the right corner: that is where the open secret has Edit and Delete.
+        position="bottom-center"
         duration={2600}
         toastOptions={{
           unstyled: true,
           classNames: {
             toast:
-              "flex w-[260px] flex-col gap-0.5 rounded-md border border-border bg-surface-2 px-3 py-2 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)]",
-            title: "text-[12.5px] font-medium text-foreground",
-            description: "text-[11.5px] text-muted-foreground",
+              "flex w-[320px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-3 px-4 py-3 shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)]",
+            title: "text-sm font-semibold text-foreground",
+            description: "text-xs text-muted-foreground [overflow-wrap:anywhere]",
           },
         }}
       />

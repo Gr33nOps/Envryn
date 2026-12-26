@@ -303,6 +303,8 @@ const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 function relative(ms: number): string {
   const diff = ms - Date.now();
   const days = Math.round(diff / 86_400_000);
+  if (Math.abs(days) >= 365) return RELATIVE.format(Math.trunc(days / 365), "year");
+  if (Math.abs(days) >= 30) return RELATIVE.format(Math.trunc(days / 30), "month");
   if (Math.abs(days) >= 1) return RELATIVE.format(days, "day");
   const hours = Math.round(diff / 3_600_000);
   if (Math.abs(hours) >= 1) return RELATIVE.format(hours, "hour");
@@ -329,7 +331,7 @@ function toSecret(summary: ipc.SecretSummary): Secret {
     id: summary.id,
     name: summary.name,
     type: KIND_TO_TYPE[summary.kind],
-    project: summary.project || "Unassigned",
+    project: summary.project,
     environment: toUiEnvironment(summary.environment),
     updated: relative(summary.updated_ms),
     updatedMs: summary.updated_ms,
@@ -420,9 +422,13 @@ function toDisplayFingerprint(hex: string): string {
  * live reachability on top via a separate browse when the user asks to sync.
  */
 function toDevice(device: ipc.TrustedDevice): Device {
+  const named = device.name !== device.device_id;
   return {
     id: device.device_id,
-    name: device.name,
+    name: named
+      ? device.name
+      : `Unnamed device ${device.fingerprint_hex.slice(0, 4).toUpperCase()}`,
+    named,
     status: "Trusted",
     lastSync: device.last_sync_ms ? relative(device.last_sync_ms) : "Never",
     fingerprint: toDisplayFingerprint(device.fingerprint_hex),

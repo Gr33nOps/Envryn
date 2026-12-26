@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Plus, ChevronLeft, Pencil, Check, Trash2, Upload, X as XIcon } from "lucide-react";
+import { Check, EllipsisVertical, FileInput, Plus, X as XIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   environmentLabel,
@@ -16,34 +16,33 @@ import {
   useRenameProject,
   useSecretList,
 } from "@/lib/use-vault";
+import { ContextMenu } from "@/components/envryn/ContextMenu";
+import { HeaderAction, PageHeader } from "@/components/envryn/PageHeader";
 import { SecretList } from "@/components/envryn/SecretList";
 import { useVaultUI } from "@/components/envryn/vault-context";
 import { buttonVariants } from "@/components/envryn/button-styles";
 import {
   Button,
+  Chips,
   ConfirmDialog,
   EmptyState,
   IconButton,
   Input,
-  PageHeader,
   SearchField,
   Select,
-  Tabs,
 } from "@/components/envryn/ui";
 
 function NotFound() {
   return (
-    <div className="px-5 py-10">
-      <EmptyState
-        title="That project no longer exists"
-        body="It may have been renamed or deleted, here or on another device."
-        action={
-          <Link to="/vault/projects" className={buttonVariants({ variant: "primary" })}>
-            Back to projects
-          </Link>
-        }
-      />
-    </div>
+    <EmptyState
+      title="That project no longer exists"
+      body="It may have been renamed or deleted, here or on another device."
+      action={
+        <Link to="/vault/projects" className={buttonVariants({ variant: "primary" })}>
+          Back to projects
+        </Link>
+      }
+    />
   );
 }
 
@@ -55,32 +54,22 @@ export const Route = createFileRoute("/vault/projects/$projectId")({
 });
 
 /** Renaming moves the project's secrets with it, all or nothing, in the Rust core. */
-function ProjectTitle({ project }: Readonly<{ project: Project }>) {
+function RenameProject({ project, onDone }: Readonly<{ project: Project; onDone: () => void }>) {
   const renameProject = useRenameProject();
   const navigate = useNavigate();
-  const [renaming, setRenaming] = React.useState(false);
   const [name, setName] = React.useState(project.name);
   const [saving, setSaving] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!renaming) setName(project.name);
-  }, [project.name, renaming]);
-
-  function cancel() {
-    setRenaming(false);
-    setName(project.name);
-  }
 
   async function save() {
     const trimmed = name.trim();
     if (!trimmed || trimmed === project.name) {
-      cancel();
+      onDone();
       return;
     }
     setSaving(true);
     try {
       const renamed = await renameProject.mutateAsync({ name: project.name, newName: trimmed });
-      setRenaming(false);
+      onDone();
       toast(`Renamed to "${trimmed}"`);
       if (renamed.id !== project.id) {
         // It was known only from its secrets until now, and has just been
@@ -98,57 +87,36 @@ function ProjectTitle({ project }: Readonly<{ project: Project }>) {
           ? err.message
           : "This project could not be renamed. Nothing was changed.",
       );
-    } finally {
       setSaving(false);
     }
   }
 
-  if (renaming) {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <Input
-          autoFocus
-          aria-label="Project name"
-          value={name}
-          disabled={saving}
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") void save();
-            if (event.key === "Escape") cancel();
-          }}
-          className="h-7 w-[220px] text-[13px]"
-        />
-        <IconButton label="Save name" disabled={saving} onClick={() => void save()}>
-          <Check />
-        </IconButton>
-        <IconButton label="Cancel rename" disabled={saving} onClick={cancel}>
-          <XIcon />
-        </IconButton>
-      </span>
-    );
-  }
-
   return (
-    <span className="group inline-flex items-center gap-1.5">
-      {project.name}
-      <IconButton
-        label="Rename project"
-        // Hover-revealed on desktop; always visible on touch screens, which
-        // have no hover, and when reached by keyboard.
-        className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-        onClick={() => setRenaming(true)}
-      >
-        <Pencil />
+    <span className="flex items-center gap-1 font-normal">
+      <Input
+        autoFocus
+        aria-label="Project name"
+        value={name}
+        disabled={saving}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") void save();
+          if (event.key === "Escape") onDone();
+        }}
+        className="w-[260px] min-w-0 shrink"
+      />
+      <IconButton label="Save name" disabled={saving} onClick={() => void save()}>
+        <Check />
+      </IconButton>
+      <IconButton label="Cancel rename" disabled={saving} onClick={onDone}>
+        <XIcon />
       </IconButton>
     </span>
   );
 }
 
-/** Project and environment are the page itself, so the rows need not repeat them. */
-const COLUMNS: ("type" | "updated")[] = ["type", "updated"];
-
 function emptyTitle(query: string, environment: string, projectSecretCount: number): string {
-  if (query) return `No results for "${query}"`;
+  if (query) return `No results for “${query}”`;
   if (projectSecretCount === 0) return "No secrets yet";
   return `No secrets in ${environment}`;
 }
@@ -173,6 +141,10 @@ function ProjectDetails() {
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [sort, setSort] = React.useState("name");
+  const [renaming, setRenaming] = React.useState(false);
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+
+  const closeMenu = React.useCallback(() => setMenu(null), []);
 
   // Projects include encrypted project metadata and legacy names inferred
   // from records, both of which are loaded through vault queries.
@@ -200,134 +172,122 @@ function ProjectDetails() {
 
   const projectSecretCount = project.environments.reduce((sum, e) => sum + e.count, 0);
 
+  const place = { project: project.name, environment: currentEnvironment };
+  const add = () => openAdd(place);
+  const importFile = () => openImport(place);
+
   return (
-    <>
+    <div className="[--list-top:calc(var(--header)+var(--toolbar))]">
       <PageHeader
-        title={<ProjectTitle project={project} />}
-        back={
-          <Link
-            to="/vault/projects"
-            className="mb-1 inline-flex items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"
-          >
-            <ChevronLeft className="size-3" />
-            Projects
-          </Link>
+        title={
+          renaming ? (
+            <RenameProject project={project} onDone={() => setRenaming(false)} />
+          ) : (
+            project.name
+          )
         }
-        actions={
-          <div className="project-actions flex items-center gap-2">
-            <Button
-              variant="secondary"
-              aria-label="Delete project"
-              title="Delete project"
-              className="project-delete"
-              onClick={() => setConfirmingDelete(true)}
+        back={{ to: "/vault/projects", label: "Back to projects" }}
+        action={items.length > 0 ? { label: "Add secret", icon: Plus, onClick: add } : undefined}
+      >
+        {!renaming && (
+          <>
+            {items.length > 0 && (
+              <HeaderAction label="Import .env" icon={FileInput} onClick={importFile} />
+            )}
+            <IconButton
+              label="Project options"
+              aria-haspopup="menu"
+              className="size-(--control) phone:[&_svg]:size-6"
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                setMenu({ x: box.left, y: box.bottom + 4 });
+              }}
             >
-              <Trash2 />
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() =>
-                openImport({
-                  project: project.name,
-                  environment: currentEnvironment,
-                })
-              }
+              <EllipsisVertical />
+            </IconButton>
+          </>
+        )}
+      </PageHeader>
+
+      {projectSecretCount > 0 && (
+        <div className="@container sticky top-(--header) z-10 bg-background px-(--gutter) phone:@container-normal phone:static">
+          <div className="flex h-(--toolbar) items-start gap-2 @max-[600px]:h-auto @max-[600px]:flex-wrap @max-[600px]:pb-3 phone:h-auto phone:flex-col phone:items-stretch phone:gap-0 phone:py-1">
+            <Chips
+              label="Environment"
+              items={project.environments.map((e) => ({
+                value: e.name,
+                label: environmentLabel(e.name),
+                count: e.count,
+              }))}
+              value={currentEnvironment}
+              onChange={(value) => setActive(value as Environment)}
+              className="h-(--control) @max-[600px]:basis-full phone:-mx-(--gutter) phone:px-(--gutter)"
+            />
+            <SearchField
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Filter by name"
+              className="ml-auto w-[200px] min-w-0 @max-[600px]:flex-1 phone:hidden"
+            />
+            <Select
+              quiet
+              aria-label="Sort secrets"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="w-[112px] phone:-ml-2 phone:self-start"
             >
-              <Upload />
-              Import .env
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => openAdd({ project: project.name, environment: currentEnvironment })}
-            >
-              <Plus />
-              Add secret
-            </Button>
+              <option value="name">By name</option>
+              <option value="type">By type</option>
+            </Select>
           </div>
-        }
-      />
-
-      <div className="space-y-3 px-5 pb-5">
-        {project.environments.length > 0 && (
-          <Tabs
-            variant="segmented"
-            items={project.environments.map((e) => ({
-              value: e.name,
-              label: environmentLabel(e.name),
-              count: e.count,
-            }))}
-            value={currentEnvironment}
-            onChange={(value) => setActive(value as Environment)}
-          />
-        )}
-
-        <div className="flex items-center gap-2">
-          <SearchField
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={
-              currentEnvironment === "—"
-                ? "Search secrets..."
-                : `Search ${currentEnvironment.toLowerCase()} secrets...`
-            }
-            className="max-w-[260px]"
-          />
-          <Select
-            aria-label="Sort secrets"
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            className="w-[130px]"
-          >
-            <option value="name">Sort by name</option>
-            <option value="type">Sort by type</option>
-          </Select>
         </div>
+      )}
 
-        {items.length === 0 ? (
-          <EmptyState
-            title={emptyTitle(q, environmentLabel(currentEnvironment), projectSecretCount)}
-            body={
-              q
-                ? "Try another name, or look in another environment."
-                : projectSecretCount === 0
-                  ? "Add a secret, or import a .env file."
-                  : "Add a secret to this environment."
-            }
-            action={
-              q ? undefined : (
-                <div className="flex items-center justify-center gap-2">
-                  <Button
-                    variant="primary"
-                    onClick={() =>
-                      openAdd({
-                        project: project.name,
-                        environment: currentEnvironment,
-                      })
-                    }
-                  >
-                    <Plus />
-                    Add secret
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      openImport({
-                        project: project.name,
-                        environment: currentEnvironment,
-                      })
-                    }
-                  >
-                    <Upload />
-                    Import .env
-                  </Button>
-                </div>
-              )
-            }
-          />
-        ) : (
-          <SecretList items={items} columns={COLUMNS} />
-        )}
-      </div>
+      {items.length === 0 ? (
+        <EmptyState
+          title={emptyTitle(q, environmentLabel(currentEnvironment), projectSecretCount)}
+          body={
+            q
+              ? "Try another name, or look in another environment."
+              : "Add one here, or import a .env file."
+          }
+          action={
+            q ? (
+              <Button onClick={() => setQ("")}>Clear search</Button>
+            ) : (
+              <>
+                <Button variant="primary" onClick={add}>
+                  <Plus />
+                  Add secret
+                </Button>
+                <Button onClick={importFile}>
+                  <FileInput />
+                  Import .env
+                </Button>
+              </>
+            )
+          }
+        />
+      ) : (
+        <SecretList items={items} layout="project" />
+      )}
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label="Project options"
+          onClose={closeMenu}
+          items={[
+            { label: "Rename project", onSelect: () => setRenaming(true) },
+            {
+              label: "Delete project",
+              danger: true,
+              onSelect: () => setConfirmingDelete(true),
+            },
+          ]}
+        />
+      )}
       <ConfirmDialog
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
@@ -353,6 +313,6 @@ function ProjectDetails() {
           })();
         }}
       />
-    </>
+    </div>
   );
 }

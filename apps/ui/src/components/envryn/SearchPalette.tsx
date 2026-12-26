@@ -1,11 +1,12 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Search, SlidersHorizontal } from "lucide-react";
-import { environmentLabel, type Secret } from "@/lib/envryn-data";
+import { ArrowLeft, Search, X } from "lucide-react";
+import { environmentLabel, isCodeName, type Secret } from "@/lib/envryn-data";
 import { useSecretList } from "@/lib/use-vault";
 import { applySearchFilter, describeFilter, isEmptyFilter } from "@/lib/search-filter";
 import { cn } from "@/lib/utils";
 import * as ipc from "@/lib/ipc";
+import { iconForSecret } from "@/lib/secret-icons";
 import { searchSecrets } from "@/lib/secret-search";
 import { isAndroidClient } from "@/lib/platform";
 
@@ -82,6 +83,7 @@ export function SearchPalette({
   const listId = React.useId();
   const optionId = (index: number) => `${listId}-${index}`;
   const listRef = React.useRef<HTMLUListElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     listRef.current?.children[cursor]?.scrollIntoView?.({ block: "nearest" });
@@ -90,7 +92,7 @@ export function SearchPalette({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
         <DialogPrimitive.Content
           style={
             isAndroid
@@ -103,15 +105,22 @@ export function SearchPalette({
                 }
               : undefined
           }
-          className="search-palette fixed left-1/2 top-[18%] z-50 w-full max-w-[520px] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-surface shadow-[0_16px_48px_-12px_rgba(0,0,0,0.6)]"
+          className="fixed left-1/2 top-[14%] z-50 w-full max-w-[600px] -translate-x-1/2 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] phone:inset-0 phone:flex phone:max-w-none phone:translate-x-0 phone:flex-col phone:rounded-none phone:border-0 phone:bg-background phone:pt-[var(--safe-top)]"
         >
           <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
             Type to find a secret, then use the arrow keys and Enter to open it.
           </DialogPrimitive.Description>
-          <div className="flex items-center gap-2 border-b border-border px-3">
-            <Search className="size-3.5 shrink-0 text-subtle-foreground" />
+          <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 phone:gap-1 phone:px-1">
+            <Search className="size-4 shrink-0 text-subtle-foreground phone:hidden" />
+            <DialogPrimitive.Close
+              aria-label="Close search"
+              className="hidden size-12 shrink-0 items-center justify-center rounded-md text-muted-foreground phone:inline-flex"
+            >
+              <ArrowLeft className="size-6" />
+            </DialogPrimitive.Close>
             <input
+              ref={inputRef}
               autoFocus
               role="combobox"
               aria-label="Search the vault"
@@ -142,27 +151,40 @@ export function SearchPalette({
                   onOpenChange(false);
                 }
               }}
-              placeholder="Search by name, project, environment, or type"
-              className="h-9 w-full bg-transparent text-[13px] placeholder:text-subtle-foreground focus:outline-none"
+              placeholder="Search by name, project, or type"
+              className="h-12 min-w-0 flex-1 bg-transparent text-base placeholder:text-subtle-foreground focus:outline-none phone:h-16"
             />
-            <span className="kbd shrink-0">Esc</span>
+            <span className="kbd shrink-0 phone:hidden">Esc</span>
+            {q && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQ("");
+                  setCursor(0);
+                  inputRef.current?.focus();
+                }}
+                className="hidden size-12 shrink-0 items-center justify-center rounded-md text-muted-foreground phone:inline-flex"
+              >
+                <X className="size-5" />
+              </button>
+            )}
           </div>
 
-          {usingFilter && filtered && (
-            <div className="flex items-center gap-1.5 border-b border-border/60 px-3 py-1.5 text-[11px] text-subtle-foreground">
-              <SlidersHorizontal className="size-3" />
+          {usingFilter && filtered && results.length > 0 && (
+            <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
               Filtered by {filtered.description}
-            </div>
+            </p>
           )}
 
           {results.length === 0 ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-[12.5px]" role="status">
-                {trimmed ? `No results for "${trimmed}"` : "No secrets yet"}
+            <div className="px-6 py-12 text-center">
+              <p className="text-base font-semibold [overflow-wrap:anywhere]" role="status">
+                {trimmed ? `No results for “${trimmed}”` : "No secrets yet"}
               </p>
-              <p className="mt-1 text-[11.5px] text-muted-foreground">
+              <p className="mt-1 text-sm text-muted-foreground">
                 {trimmed
-                  ? 'Try a name, project, tag, or words like "production database".'
+                  ? "Try a name, project, tag, or words like “production database”."
                   : "Secrets you add can be found here."}
               </p>
             </div>
@@ -172,7 +194,7 @@ export function SearchPalette({
               id={listId}
               role="listbox"
               aria-label="Results"
-              className="max-h-[300px] overflow-y-auto p-1"
+              className="max-h-[min(420px,56vh)] overflow-y-auto overscroll-contain p-1.5 phone:max-h-none phone:flex-1 phone:p-0"
             >
               {results.map((s, i) => (
                 // Focus stays in the search box, which has the key handling.
@@ -189,17 +211,29 @@ export function SearchPalette({
                     onOpenChange(false);
                   }}
                   className={cn(
-                    "flex h-[38px] w-full cursor-pointer items-center gap-3 rounded-md px-2.5 text-left",
-                    i === cursor && "bg-surface-2",
+                    "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-3 text-left text-sm phone:min-h-(--row) phone:gap-4 phone:rounded-none phone:px-4 phone:active:bg-surface-2",
+                    // There are no arrow keys to follow on a phone.
+                    i === cursor && "bg-surface-3 phone:bg-transparent",
                   )}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-[12px]">{s.name}</div>
-                    <div className="truncate text-[11px] text-subtle-foreground">
-                      {s.project} · {environmentLabel(s.environment)}
-                    </div>
-                  </div>
-                  <span className="text-[11.5px] text-muted-foreground">{s.type}</span>
+                  {React.createElement(iconForSecret(s), {
+                    className: "size-4 shrink-0 text-subtle-foreground phone:size-6",
+                  })}
+                  <span className="flex min-w-0 flex-1 items-center gap-4 phone:flex-col phone:items-stretch phone:gap-0">
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 truncate",
+                        isCodeName(s) ? "font-mono" : "font-semibold phone:text-base",
+                      )}
+                    >
+                      {s.name}
+                    </span>
+                    <span className="max-w-[45%] shrink-0 truncate text-muted-foreground phone:max-w-none phone:text-xs">
+                      {[s.project, s.environment === "—" ? "" : environmentLabel(s.environment)]
+                        .filter(Boolean)
+                        .join(", ") || s.type}
+                    </span>
+                  </span>
                 </li>
               ))}
             </ul>

@@ -214,14 +214,17 @@ test("capture website images", async ({ page }, testInfo) => {
     await joining.getByLabel("Port").fill("54118");
     await joining.getByLabel("Pairing code").fill("418207");
     await joining.getByRole("button", { name: "Connect" }).click();
-    await showCode(joining);
-    await expect(joining.getByText("730164")).toBeVisible();
+    // The app may still be subscribing when the first event goes out.
+    await expect(async () => {
+      await showCode(joining);
+      await expect(joining.getByText("730164")).toBeVisible({ timeout: 250 });
+    }).toPass();
     await joining.screenshot({ path: out("phone-pair.png") });
     return;
   }
 
   await page.screenshot({ path: out("desktop-vault.png") });
-  await page.getByRole("button", { name: /Open DATABASE_URL/ }).click();
+  await page.getByRole("button", { name: /^DATABASE_URL/ }).click();
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Reveal", exact: true }).click();
   await page.waitForTimeout(400);

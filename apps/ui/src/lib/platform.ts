@@ -2,6 +2,9 @@ export function isAndroidClient() {
   return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 }
 
+/** The same rule as the `phone:` variant in styles.css. */
+export const PHONE_QUERY = "(max-width: 767px), (pointer: coarse) and (max-width: 1024px)";
+
 /** How long after asking for a file the system picker may still be opening. */
 const PICKER_OPENS_WITHIN_MS = 10_000;
 

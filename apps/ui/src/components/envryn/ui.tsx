@@ -33,7 +33,7 @@ export function Button({
       {...props}
     >
       {loading && (
-        <span className="size-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+        <span className="size-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
       )}
       {children}
     </button>
@@ -53,7 +53,7 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={cn(
-          "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground [&_svg]:size-3.5",
+          "inline-flex size-(--control-sm) shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground active:bg-surface-3 disabled:opacity-40 [&_svg]:size-4 phone:[&_svg]:size-5",
           className,
         )}
         {...props}
@@ -77,6 +77,31 @@ function useFieldProps(props: React.AriaAttributes) {
   };
 }
 
+/** A small action in the middle of text or beside a label. */
+export function TextButton({
+  className,
+  ...props
+}: Readonly<React.ButtonHTMLAttributes<HTMLButtonElement>>) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        // Padding pulled back by a margin: easier to hit without moving the text.
+        "-my-1 rounded-sm py-1 text-sm font-semibold text-success underline-offset-4 hover:underline disabled:opacity-50 phone:-mx-2 phone:-my-3 phone:px-2 phone:py-3",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** What every field looks like: a visible edge, and a green one while it has focus. */
+const fieldStyles =
+  "w-full rounded-md border border-input bg-chrome px-2.5 text-sm text-foreground transition-colors placeholder:text-subtle-foreground hover:border-subtle-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50 phone:px-3.5 phone:text-base";
+
+const invalidStyles =
+  "border-destructive hover:border-destructive focus:border-destructive focus:ring-destructive";
+
 export const Input = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; mono?: boolean }
@@ -87,9 +112,10 @@ export const Input = React.forwardRef<
       ref={ref}
       aria-invalid={invalid || undefined}
       className={cn(
-        "h-7 w-full rounded-md border border-input bg-surface px-2 text-[12.5px] text-foreground transition-colors placeholder:text-subtle-foreground hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-45",
-        mono && "font-mono text-[12px] tracking-tight",
-        invalid && "border-destructive focus:border-destructive focus:ring-destructive/25",
+        fieldStyles,
+        "h-(--control)",
+        mono && "font-mono placeholder:font-sans",
+        invalid && invalidStyles,
         className,
       )}
       {...props}
@@ -109,8 +135,9 @@ export const Textarea = React.forwardRef<
       aria-invalid={invalid || undefined}
       spellCheck={false}
       className={cn(
-        "w-full rounded-md border border-input bg-surface px-2 py-1.5 font-mono text-[12px] placeholder:text-subtle-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25",
-        invalid && "border-destructive focus:border-destructive focus:ring-destructive/25",
+        fieldStyles,
+        "py-2 font-mono placeholder:font-sans",
+        invalid && invalidStyles,
         className,
       )}
       {...props}
@@ -123,7 +150,7 @@ export const Textarea = React.forwardRef<
 export function FormError({ children }: Readonly<{ children: React.ReactNode }>) {
   if (!children) return null;
   return (
-    <p role="alert" className="text-[12px] text-destructive">
+    <p role="alert" className="text-sm text-destructive">
       {children}
     </p>
   );
@@ -136,14 +163,14 @@ function FieldMessage({
 }: Readonly<{ id: string; error?: string | undefined; hint?: string | undefined }>) {
   if (error) {
     return (
-      <p id={id} role="alert" className="text-[11px] text-destructive">
+      <p id={id} role="alert" className="text-xs text-destructive">
         {error}
       </p>
     );
   }
   if (hint) {
     return (
-      <p id={id} className="text-[11px] text-subtle-foreground">
+      <p id={id} className="text-xs text-subtle-foreground">
         {hint}
       </p>
     );
@@ -172,8 +199,8 @@ export function Field({
     [hasMessage, labelId, messageId],
   );
   return (
-    <div className={cn("space-y-1", className)}>
-      <div id={labelId} className="block text-[11px] font-medium text-muted-foreground">
+    <div className={cn("space-y-1.5", className)}>
+      <div id={labelId} className="text-sm font-semibold text-foreground">
         {label}
       </div>
       <FieldContext.Provider value={context}>{children}</FieldContext.Provider>
@@ -184,23 +211,17 @@ export function Field({
 
 export function SearchField({
   className,
-  shortcut,
   ...props
-}: Readonly<React.InputHTMLAttributes<HTMLInputElement> & { shortcut?: string }>) {
+}: Readonly<React.InputHTMLAttributes<HTMLInputElement>>) {
   return (
     <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-subtle-foreground" />
+      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle-foreground phone:left-3.5 phone:size-5" />
       <input
         type="search"
         aria-label={props["aria-label"] ?? props.placeholder}
-        className="h-7 w-full rounded-md border border-input bg-surface pl-7 pr-14 text-[12.5px] transition-colors placeholder:text-subtle-foreground hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+        className={cn(fieldStyles, "h-(--control) pl-8 phone:pl-11")}
         {...props}
       />
-      {shortcut && (
-        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 kbd">
-          {shortcut}
-        </span>
-      )}
     </div>
   );
 }
@@ -208,22 +229,35 @@ export function SearchField({
 export function Select({
   className,
   children,
+  quiet = false,
   ...props
-}: Readonly<React.SelectHTMLAttributes<HTMLSelectElement>>) {
+}: Readonly<
+  React.SelectHTMLAttributes<HTMLSelectElement> & {
+    /** For filters above a list, which on a phone are plain text to tap. */
+    quiet?: boolean;
+  }
+>) {
   const fieldProps = useFieldProps(props);
   return (
-    <div className="relative">
+    <div className={cn("relative", className)}>
       <select
         className={cn(
-          "h-7 w-full appearance-none rounded-md border border-input bg-surface px-2 pr-7 text-[12.5px] text-foreground transition-colors hover:border-border-strong focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25",
-          className,
+          fieldStyles,
+          "h-(--control) cursor-pointer appearance-none truncate pr-8 phone:pr-10",
+          quiet &&
+            "phone:h-(--control-sm) phone:border-transparent phone:bg-transparent phone:pl-2 phone:pr-7 phone:text-sm phone:text-muted-foreground",
         )}
         {...props}
         {...fieldProps}
       >
         {children}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-subtle-foreground" />
+      <ChevronDown
+        className={cn(
+          "pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle-foreground",
+          quiet ? "phone:right-1.5" : "phone:right-3.5",
+        )}
+      />
     </div>
   );
 }
@@ -242,75 +276,57 @@ export function Switch({
       aria-label={label}
       checked={checked}
       onCheckedChange={onCheckedChange}
-      className="h-6 w-10 shrink-0 rounded-full border border-border bg-surface-3 transition-colors data-[state=checked]:border-transparent data-[state=checked]:bg-primary"
+      // The ::after makes the whole 48px around it answer a finger.
+      className="relative h-6 w-11 shrink-0 rounded-full border border-input bg-chrome transition-colors data-[state=checked]:border-primary data-[state=checked]:bg-primary phone:h-8 phone:w-13 phone:after:absolute phone:after:-inset-2 phone:after:content-['']"
     >
-      <SwitchPrimitive.Thumb className="block size-4 translate-x-1 rounded-full bg-foreground/80 transition-transform data-[state=checked]:translate-x-5 data-[state=checked]:bg-primary-foreground" />
+      <SwitchPrimitive.Thumb className="block size-4 translate-x-[3px] rounded-full bg-muted-foreground transition-transform data-[state=checked]:translate-x-[23px] data-[state=checked]:bg-primary-foreground phone:size-5.5 phone:translate-x-1 phone:data-[state=checked]:translate-x-[25px]" />
     </SwitchPrimitive.Root>
   );
 }
 
-/* -------------------------------------------------------------------- Tabs */
+/* ----------------------------------------------------------------- Filters */
 
-export function Tabs({
+/**
+ * One choice out of a few, all on show. On a phone the row scrolls sideways
+ * under the thumb instead of wrapping.
+ */
+export function Chips({
   items,
   value,
   onChange,
-  variant = "underline",
+  label,
   className,
 }: Readonly<{
   items: { value: string; label: string; count?: number }[];
   value: string;
   onChange: (v: string) => void;
-  variant?: "underline" | "segmented";
+  label: string;
   className?: string;
 }>) {
-  if (variant === "segmented") {
-    return (
-      <div
-        className={cn(
-          "inline-flex items-center gap-0.5 rounded-md border border-border bg-surface p-0.5",
-          className,
-        )}
-      >
-        {items.map((i) => (
-          <button
-            type="button"
-            key={i.value}
-            onClick={() => onChange(i.value)}
-            aria-pressed={value === i.value}
-            className={cn(
-              "h-6 rounded-[4px] px-2.5 text-[12px] font-medium transition-colors",
-              value === i.value
-                ? "border border-border-strong bg-surface-3 text-foreground"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-            )}
-          >
-            {i.label}
-            {i.count !== undefined && <span className="ml-1.5 opacity-60">{i.count}</span>}
-          </button>
-        ))}
-      </div>
-    );
-  }
   return (
-    <div className={cn("flex items-center gap-4 border-b border-border", className)}>
-      {items.map((i) => (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        "scrollbar-none flex items-center gap-1 overflow-x-auto phone:gap-2",
+        className,
+      )}
+    >
+      {items.map((item) => (
         <button
           type="button"
-          key={i.value}
-          onClick={() => onChange(i.value)}
-          aria-pressed={value === i.value}
+          key={item.value}
+          onClick={() => onChange(item.value)}
+          aria-pressed={value === item.value}
           className={cn(
-            "-mb-px shrink-0 border-b py-1.5 text-[12.5px] transition-colors",
-            value === i.value
-              ? "border-primary font-medium text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
+            "h-(--control-sm) shrink-0 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:-outline-offset-2 phone:border phone:px-4",
+            value === item.value
+              ? "border-transparent bg-foreground text-background"
+              : "border-border-strong text-muted-foreground hover:bg-surface-2 hover:text-foreground",
           )}
         >
-          {i.label}
-          {i.count !== undefined && (
-            <span className="ml-1.5 text-subtle-foreground">{i.count}</span>
-          )}
+          {item.label}
+          {item.count !== undefined && <span className="ml-1.5 font-normal">{item.count}</span>}
         </button>
       ))}
     </div>
@@ -329,12 +345,12 @@ export function StatusDot({
   return (
     <span
       className={cn(
-        "inline-block size-1.5 shrink-0 rounded-full",
+        "inline-block size-2 shrink-0 rounded-full",
         tone === "success" && "bg-success",
         tone === "warning" && "bg-warning",
         tone === "danger" && "bg-destructive",
         tone === "neutral" && "bg-subtle-foreground",
-        tone === "syncing" && "animate-pulse bg-primary",
+        tone === "syncing" && "bg-info",
         className,
       )}
     />
@@ -351,11 +367,11 @@ export function StatusLabel({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-[11.5px]",
+        "inline-flex items-center gap-2 text-sm",
         tone === "success" && "text-success",
         tone === "warning" && "text-warning",
         tone === "danger" && "text-destructive",
-        tone === "syncing" && "text-primary",
+        tone === "syncing" && "text-info",
         tone === "neutral" && "text-muted-foreground",
       )}
     >
@@ -363,10 +379,6 @@ export function StatusLabel({
       {children}
     </span>
   );
-}
-
-export function TypeTag({ type }: Readonly<{ type: string }>) {
-  return <span className="text-[11.5px] text-muted-foreground">{type}</span>;
 }
 
 /* ------------------------------------------------------------------- Modal */
@@ -381,6 +393,7 @@ export function Modal({
   width = "sm:max-w-[420px]",
   onSubmit,
   keepOpen = false,
+  closeButton = true,
 }: Readonly<{
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -396,14 +409,24 @@ export function Modal({
    * one stray click would throw away. Escape and Cancel still close them.
    */
   keepOpen?: boolean;
+  /** A yes-or-no question already has Cancel, and its title needs the room. */
+  closeButton?: boolean;
 }>) {
   const content = (
     <>
       {children && (
-        <div className="envryn-modal-body min-h-0 overflow-y-auto px-4 py-3.5">{children}</div>
+        <div className="envryn-modal-body min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 pt-1">
+          {children}
+        </div>
       )}
       {footer && (
-        <div className="envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2.5">
+        <div
+          className={
+            // Reversed wrapping: when both buttons cannot share a line on a phone,
+            // the main one is on top.
+            "envryn-modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 phone:flex-wrap-reverse phone:pb-[calc(12px+var(--safe-bottom))] phone:[&>button]:flex-auto"
+          }
+        >
           {footer}
         </div>
       )}
@@ -417,7 +440,7 @@ export function Modal({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           onInteractOutside={(event) => {
             if (keepOpen) event.preventDefault();
@@ -442,30 +465,33 @@ export function Modal({
             // dialog to the viewport so a tall form (many fields) can never
             // overflow the top on a short window -- the mobile bottom-sheet
             // rules in styles.css already do this; this is the desktop half.
-            "envryn-modal fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-1rem)] w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[0_16px_48px_-12px_rgba(0,0,0,0.6)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98",
+            "envryn-modal fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-1rem)] w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border-strong bg-surface shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98 phone:inset-x-0 phone:bottom-0 phone:top-auto phone:m-0 phone:max-h-[92dvh] phone:max-w-none phone:rounded-b-none phone:rounded-t-[20px] phone:border-x-0 phone:border-b-0",
             width,
+            "phone:max-w-none",
           )}
         >
-          <div className="envryn-modal-header flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-2.5">
+          <div className="envryn-modal-header flex shrink-0 items-start justify-between gap-4 px-5 pb-3 pt-4">
             <div>
-              <DialogPrimitive.Title className="text-[13px] font-medium">
+              <DialogPrimitive.Title className="heading text-base [overflow-wrap:anywhere] phone:text-lg">
                 {title}
               </DialogPrimitive.Title>
               {description && (
-                <DialogPrimitive.Description className="mt-0.5 max-w-[46ch] text-[12px] leading-snug text-muted-foreground">
+                <DialogPrimitive.Description className="mt-1 max-w-[60ch] text-sm text-muted-foreground">
                   {description}
                 </DialogPrimitive.Description>
               )}
             </div>
-            <DialogPrimitive.Close asChild>
-              <button
-                type="button"
-                aria-label="Close"
-                className="-mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle-foreground hover:bg-surface-3 hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            </DialogPrimitive.Close>
+            {closeButton && (
+              <DialogPrimitive.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Close"
+                  className="-mr-2 -mt-1 inline-flex size-(--control-sm) shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+                >
+                  <X className="size-4 phone:size-5" />
+                </button>
+              </DialogPrimitive.Close>
+            )}
           </div>
           {onSubmit ? (
             <form
@@ -510,11 +536,12 @@ export function ConfirmDialog({
       onOpenChange={onOpenChange}
       title={title}
       description={body}
+      closeButton={false}
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
-            variant={destructive ? "danger" : "primary"}
+            variant={destructive ? "dangerSolid" : "primary"}
             onClick={() => {
               onConfirm();
               onOpenChange(false);
@@ -547,7 +574,7 @@ export function Tooltip({
           <TooltipPrimitive.Content
             side={side}
             sideOffset={5}
-            className="z-50 rounded border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] text-foreground shadow-lg"
+            className="z-50 rounded-md bg-surface-3 px-2 py-1 text-xs text-foreground shadow-lg phone:hidden"
           >
             {content}
           </TooltipPrimitive.Content>
@@ -559,55 +586,22 @@ export function Tooltip({
 
 /* -------------------------------------------------------------- Structural */
 
-export function PageHeader({
-  title,
-  subtitle,
-  actions,
-  back,
-}: Readonly<{
-  title: React.ReactNode;
-  subtitle?: React.ReactNode;
-  actions?: React.ReactNode;
-  back?: React.ReactNode;
-}>) {
-  return (
-    <div className="envryn-page-header flex items-start justify-between gap-4 px-5 pb-3 pt-4">
-      <div className="min-w-0">
-        {back}
-        <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-[12px] text-muted-foreground">{subtitle}</p>}
-      </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-    </div>
-  );
-}
-
-export function SectionLabel({ children }: Readonly<{ children: React.ReactNode }>) {
-  return (
-    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
-      {children}
-    </div>
-  );
-}
-
 export function EmptyState({
   title,
   body,
   action,
 }: Readonly<{
   title: string;
-  body?: string;
+  body?: React.ReactNode;
   action?: React.ReactNode;
 }>) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-      <p className="text-[13px] font-medium text-foreground">{title}</p>
-      {body && (
-        <p className="mt-1 max-w-[38ch] text-[12px] leading-relaxed text-muted-foreground">
-          {body}
-        </p>
+    <div className="flex flex-col items-center px-6 py-[14vh] text-center">
+      <p className="heading text-lg [overflow-wrap:anywhere]">{title}</p>
+      {body && <p className="mt-1.5 max-w-[42ch] text-sm text-muted-foreground">{body}</p>}
+      {action && (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{action}</div>
       )}
-      {action && <div className="mt-3.5">{action}</div>}
     </div>
   );
 }
@@ -622,11 +616,11 @@ export function SettingsRow({
   control: React.ReactNode;
 }>) {
   return (
-    <div className="settings-row flex items-center justify-between gap-6 border-b border-border/70 px-3 py-2 last:border-0">
+    <div className="flex min-h-12 items-center justify-between gap-6 border-b border-border py-2.5 last:border-0 phone:min-h-16 phone:gap-4 phone:py-3">
       <div className="min-w-0">
-        <p className="text-[12.5px]">{label}</p>
+        <p className="text-sm font-semibold phone:text-base">{label}</p>
         {description && (
-          <p className="mt-0.5 text-[11.5px] text-subtle-foreground">{description}</p>
+          <p className="mt-0.5 max-w-[62ch] text-xs text-muted-foreground">{description}</p>
         )}
       </div>
       <div className="shrink-0">{control}</div>
@@ -634,17 +628,7 @@ export function SettingsRow({
   );
 }
 
-export function Panel({
-  children,
-  className,
-}: Readonly<{ children: React.ReactNode; className?: string }>) {
-  return (
-    <div className={cn("overflow-hidden rounded-md border border-border bg-surface", className)}>
-      {children}
-    </div>
-  );
-}
-
+/** Name on the left, value on the right. Goes inside a `<dl>`. */
 export function DetailRow({
   label,
   value,
@@ -655,11 +639,11 @@ export function DetailRow({
   mono?: boolean;
 }>) {
   return (
-    <div>
-      <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle-foreground">
-        {label}
-      </div>
-      <div className={cn("mt-0.5 text-[12.5px]", mono && "font-mono text-[12px]")}>{value}</div>
+    <div className="flex gap-4 py-1.5 text-sm phone:py-2.5">
+      <dt className="w-24 shrink-0 text-muted-foreground phone:w-28">{label}</dt>
+      <dd className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", mono && "font-mono")}>
+        {value}
+      </dd>
     </div>
   );
 }

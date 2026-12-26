@@ -419,6 +419,20 @@ describe("tauriVaultRepository.revealSecret", () => {
 });
 
 describe("tauriVaultRepository.listDevices", () => {
+  it("never shows the raw id of a device nobody has named", async () => {
+    const id = "01a2b13e-439e-7000-bde9-d4aab1b7c001";
+    const device = { device_id: id, fingerprint_hex: "3f9acd34", paired_ms: 0, last_sync_ms: null };
+    trustedDeviceList.mockResolvedValue([
+      { ...device, name: id },
+      { ...device, name: "Work laptop" },
+    ]);
+    const devices = await tauriVaultRepository.listDevices();
+    expect(devices.map((d) => [d.name, d.named])).toEqual([
+      ["Unnamed device 3F9A", false],
+      ["Work laptop", true],
+    ]);
+  });
+
   it("formats the fingerprint as colon-separated uppercase hex", async () => {
     const device: TrustedDevice = {
       device_id: "dev-1",

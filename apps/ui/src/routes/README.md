@@ -12,7 +12,7 @@ There is no server: the app is a client-side bundle inside a Tauri window.
 | `vault/index.tsx`                | All secrets                                               |
 | `vault/category/$categoryId.tsx` | One category of secrets                                   |
 | `vault/projects/`                | Project list and project details                          |
-| `vault/devices.tsx`              | Trusted devices and pairing                               |
+| `vault/devices.tsx`              | Paired devices and pairing                                |
 | `vault/sync.tsx`                 | Sync and conflicts                                        |
 | `vault/backup.tsx`               | Backup and restore                                        |
 | `vault/settings.tsx`             | Settings                                                  |

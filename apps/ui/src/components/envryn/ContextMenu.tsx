@@ -91,7 +91,7 @@ export function ContextMenu({
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      className="fixed z-[60] w-[160px] rounded-md border border-border bg-surface p-1 shadow-[0_12px_28px_-12px_rgba(0,0,0,0.9)]"
+      className="fixed z-[60] min-w-[176px] rounded-lg border border-border-strong bg-surface-2 p-1 shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)] outline-none phone:min-w-[208px]"
       style={position}
       onKeyDown={onKeyDown}
     >
@@ -101,7 +101,10 @@ export function ContextMenu({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className={cn("context-action", item.danger && "text-destructive")}
+          className={cn(
+            "flex h-7 w-full items-center rounded-[5px] px-2.5 text-left text-sm outline-none hover:bg-surface-3 focus-visible:bg-surface-3 phone:h-12 phone:px-4 phone:text-base",
+            item.danger && "text-destructive",
+          )}
           onClick={() => {
             onClose();
             item.onSelect();

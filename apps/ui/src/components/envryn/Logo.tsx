@@ -1,59 +1,31 @@
 import { cn } from "@/lib/utils";
-import mark from "@/assets/envryn-mark.png";
 
-/**
- * Envryn logo mark.
- * Primary treatment: green mark on OLED black, transparent background.
- * `mono` renders a white monochrome variant for contexts where green is
- * inappropriate (e.g. over the brand-green surface itself).
- */
-export function LogoMark({
-  size = 18,
-  mono,
-  className,
-}: Readonly<{
-  size?: number;
-  mono?: boolean;
-  className?: string;
-}>) {
+/** The Envryn mark, in the current text colour. Size it with a class. */
+export function LogoMark({ className }: Readonly<{ className?: string }>) {
   return (
-    <img
-      src={mark}
-      alt=""
-      width={size}
-      height={size}
-      className={cn("shrink-0 select-none", mono && "brightness-0 invert", className)}
-      style={{
-        width: size,
-        height: size,
-        boxSizing: "border-box",
-        objectFit: "contain",
-        padding: size <= 28 ? 2 : 0,
-      }}
-    />
+    <svg
+      viewBox="34 0 444 512"
+      fill="none"
+      aria-hidden="true"
+      className={cn("shrink-0 select-none text-primary", className)}
+    >
+      <path
+        d="M256 29 449 141v230L256 483 63 371V141Z"
+        stroke="currentColor"
+        strokeWidth="57"
+        strokeLinejoin="round"
+      />
+      <circle cx="256" cy="302" r="50" fill="currentColor" />
+      <path d="M227 330h58v130h-58z" fill="currentColor" />
+    </svg>
   );
 }
 
-export function Wordmark({
-  size = 18,
-  className,
-  subtitle,
-}: Readonly<{
-  size?: number;
-  className?: string;
-  subtitle?: string;
-}>) {
+export function Wordmark({ className }: Readonly<{ className?: string }>) {
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <LogoMark size={size} />
-      <div className="leading-none">
-        <div className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">Envryn</div>
-        {subtitle && (
-          <div className="mt-0.5 font-mono text-[11px] tracking-tight text-subtle-foreground">
-            {subtitle}
-          </div>
-        )}
-      </div>
+      <LogoMark className="h-4" />
+      <span className="heading text-sm leading-none text-foreground">Envryn</span>
     </div>
   );
 }

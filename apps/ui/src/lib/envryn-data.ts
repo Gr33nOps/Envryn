@@ -66,11 +66,18 @@ export interface Project {
 export interface Device {
   id: string;
   name: string;
+  /** Whether someone chose that name. Pairing only tells us the other device's id. */
+  named: boolean;
   status: "Trusted" | "Offline" | "Syncing";
   lastSync: string;
   fingerprint: string;
   deviceId: string;
   added: string;
+}
+
+/** When a device last synced, as a sentence. */
+export function lastSyncText({ lastSync }: Pick<Device, "lastSync">): string {
+  return lastSync === "Never" ? "Not synced yet" : `Last synced ${lastSync.toLowerCase()}`;
 }
 
 export const secretTypes: SecretType[] = [
@@ -119,12 +126,12 @@ export const categories = {
     types: ["Note"] as SecretType[],
   },
   environments: {
-    label: "Environment variables",
+    label: "Environments",
     description: "Named environment variables used by applications, tools, and deployment systems.",
     types: ["Environment"] as SecretType[],
   },
   custom: {
-    label: "Custom credentials",
+    label: "Custom",
     description: "Credentials with a structure that does not fit another supported type.",
     types: ["Custom"] as SecretType[],
   },
@@ -135,6 +142,18 @@ export const environmentOrder: Environment[] = ["Development", "Staging", "Produ
 /** The words for an environment. "—" is the stored marker for none, not a label. */
 export function environmentLabel(environment: Environment): string {
   return environment === "—" ? "No environment" : environment;
+}
+
+/** Names such as `STRIPE_SECRET_KEY` are code, and are shown as code. */
+export function isCodeName(secret: Pick<Secret, "name" | "type">): boolean {
+  return secret.type === "Environment" || secret.name === secret.name.toUpperCase();
+}
+
+/** The dot beside an environment: amber where a mistake costs the most. */
+export function environmentTone(environment: Environment) {
+  if (environment === "Production") return "warning" as const;
+  if (environment === "Staging") return "syncing" as const;
+  return "neutral" as const;
 }
 
 export type Category = (typeof categories)[keyof typeof categories];

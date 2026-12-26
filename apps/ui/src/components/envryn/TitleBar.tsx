@@ -10,13 +10,8 @@ import { Wordmark } from "./Logo";
  * same way most modern desktop apps (VS Code, Discord, Slack) do, rather
  * than leaving the window looking unfinished.
  *
- * The one branding mark in the whole app lives here, small and restrained
- * (17px mark, 13px wordmark -- `Wordmark`'s own defaults) at the far left,
- * ahead of the drag region. `Sidebar.tsx` used to carry this instead; moved
- * here so the sidebar can lead with the user's own vault, not the app's
- * name, and so the window reads as one native-feeling piece of chrome with
- * its identity in the conventional title-bar position rather than repeated
- * below it.
+ * It shares its colour with the sidebar, so the two read as one frame around
+ * the page, with the app's name where Windows apps have it.
  *
  * Outside Tauri (`npm run dev` in a plain browser) there is no real window
  * to control, so every handler below is a no-op guarded by `ipc.isTauri()`
@@ -64,10 +59,10 @@ export function TitleBar() {
   return (
     <div
       data-tauri-drag-region
-      className="desktop-titlebar flex h-8 shrink-0 select-none items-center justify-between border-b border-border bg-surface"
+      className="flex h-8 shrink-0 select-none items-center justify-between bg-chrome phone:hidden"
     >
-      <div data-tauri-drag-region="deep" className="flex h-full shrink-0 items-center pl-3">
-        <Wordmark size={17} />
+      <div data-tauri-drag-region="deep" className="flex h-full shrink-0 items-center pl-5">
+        <Wordmark />
       </div>
       <div data-tauri-drag-region className="h-full flex-1" />
       <div className="flex h-full shrink-0 items-stretch">

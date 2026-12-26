@@ -1,41 +1,20 @@
 import * as React from "react";
-import {
-  AlertTriangle,
-  Bot,
-  Braces,
-  Cloud,
-  CloudCog,
-  CodeXml,
-  Copy,
-  CreditCard,
-  Database,
-  Eye,
-  FileLock2,
-  Film,
-  GitBranch,
-  Globe2,
-  KeyRound,
-  MessageSquare,
-  MoreHorizontal,
-  Terminal,
-  Webhook,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { AlertTriangle, Copy, Eye, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import type { Secret } from "@/lib/envryn-data";
+import { environmentLabel, environmentTone, isCodeName, type Secret } from "@/lib/envryn-data";
+import { iconForSecret } from "@/lib/secret-icons";
 import { expiryInfo } from "@/lib/vault-repository";
 import { copySecret } from "@/lib/vault-actions";
 import { useDeleteSecret } from "@/lib/use-vault";
 import { IpcError } from "@/lib/ipc";
+import { PHONE_QUERY } from "@/lib/platform";
 import { ContextMenu } from "./ContextMenu";
 import { DeleteSecretDialog } from "./SecretPanel";
 import { StatusDot } from "./ui";
 import { useVaultUI } from "./vault-context";
 
 type Column = "project" | "environment" | "type" | "updated";
-
-const ALL_COLUMNS: Column[] = ["project", "environment", "type", "updated"];
 
 const COLUMN_LABELS: Record<Column, string> = {
   project: "Project",
@@ -44,100 +23,72 @@ const COLUMN_LABELS: Record<Column, string> = {
   updated: "Updated",
 };
 
-const typeIcons: Partial<Record<Secret["type"], LucideIcon>> = {
-  "API Key": KeyRound,
-  Token: KeyRound,
-  Environment: Braces,
-  Database,
-  SSH: Terminal,
-  OAuth: KeyRound,
-  Webhook,
-  Note: FileLock2,
-  Custom: Braces,
+/**
+ * Each column with the width the list needs before it shows. The list itself is
+ * measured, not the window, because an open secret takes a third of the space.
+ * Below the first width a row says the same things on a second line instead.
+ */
+const LAYOUTS: Record<"all" | "project", [Column, string][]> = {
+  all: [
+    ["project", "hidden @min-[600px]:block"],
+    ["environment", "hidden @min-[600px]:block"],
+    ["type", "hidden @min-[940px]:block"],
+    ["updated", "hidden @min-[760px]:block"],
+  ],
+  project: [
+    ["type", "hidden @min-[600px]:block"],
+    ["updated", "hidden @min-[600px]:block"],
+  ],
 };
 
-const providerIcons: Array<{ terms: string[]; icon: LucideIcon }> = [
-  {
-    terms: ["postgres", "mysql", "mariadb", "mongo", "redis", "database", "supabase"],
-    icon: Database,
-  },
-  { terms: ["aws", "azure", "google cloud", "cloudflare", "digitalocean"], icon: Cloud },
-  { terms: ["vercel", "netlify", "render", "railway", "cli"], icon: CloudCog },
-  { terms: ["github", "gitlab", "bitbucket"], icon: GitBranch },
-  {
-    terms: ["openai", "anthropic", "groq", "perplexity", "hugging face", "replicate", "ai"],
-    icon: Bot,
-  },
-  { terms: ["stripe", "paypal", "payment"], icon: CreditCard },
-  { terms: ["slack", "discord", "telegram", "twilio"], icon: MessageSquare },
-  { terms: ["igdb", "tmdb", "movie", "game"], icon: Film },
-  { terms: ["api", "web", "http"], icon: Globe2 },
-  { terms: ["environment", "env", "config"], icon: CodeXml },
-];
-
-function iconForSecret(secret: Pick<Secret, "name" | "provider" | "type">): LucideIcon {
-  const searchable = `${secret.provider ?? ""} ${secret.name}`.toLowerCase();
-  const words = searchable.split(/[^a-z0-9]+/).filter(Boolean);
-  return (
-    providerIcons.find(({ terms }) =>
-      terms.some((term) => (term.length <= 3 ? words.includes(term) : searchable.includes(term))),
-    )?.icon ??
-    typeIcons[secret.type] ??
-    Braces
-  );
+/** The second line of a row that is too narrow for columns. */
+function rowSummary(secret: Secret, layout: "all" | "project"): string {
+  if (layout === "project") return secret.type;
+  return [secret.project, secret.environment === "—" ? "" : secret.environment]
+    .filter(Boolean)
+    .concat(secret.type)
+    .slice(0, 2)
+    .join(", ");
 }
 
 /**
- * A small pill flagging an approaching or past expiry. Deliberately silent for
- * credentials that expire far off ("ok" tone) so the list is not littered with
- * a date on every row -- only the ones a user needs to act on show here.
+ * Flags an approaching or past expiry. Silent for credentials that expire far
+ * off, so the list only shows dates the user needs to act on.
  */
-function ExpiryChip({ expiresMs }: Readonly<{ expiresMs: number | null | undefined }>) {
+function ExpiryLabel({
+  expiresMs,
+  compact = false,
+}: Readonly<{ expiresMs: number | null | undefined; compact?: boolean }>) {
   const expiry = expiryInfo(expiresMs);
   if (!expiry || expiry.tone === "ok") return null;
-  const tone =
-    expiry.tone === "expired"
-      ? "border-destructive/40 bg-destructive/10 text-destructive"
-      : "border-warning/40 bg-warning/10 text-warning";
   return (
     <span
       title={`Expires ${expiry.date}`}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[11px] font-medium",
-        tone,
+        "inline-flex shrink-0 items-center gap-1 text-xs",
+        expiry.tone === "expired" ? "text-destructive" : "text-warning",
       )}
     >
-      <AlertTriangle className="size-2.5" />
-      {expiry.label}
+      <AlertTriangle className="size-3.5" />
+      {/* Beside a name in a narrow list, the icon has to do. */}
+      <span className={cn(compact && "sr-only @min-[760px]:not-sr-only")}>{expiry.label}</span>
     </span>
   );
 }
 
-function environmentTone(environment: Secret["environment"]) {
-  if (environment === "Production") return "warning" as const;
-  if (environment === "Staging") return "syncing" as const;
-  if (environment === "Development") return "neutral" as const;
-  return "neutral" as const;
-}
-
 function SecretListCell({ column, secret }: Readonly<{ column: Column; secret: Secret }>) {
-  if (column === "environment" && secret.environment !== "—") {
-    return (
-      <span className="inline-flex items-center gap-1.5">
+  if (column === "environment") {
+    return secret.environment === "—" ? (
+      <span className="text-subtle-foreground">{environmentLabel(secret.environment)}</span>
+    ) : (
+      <span className="inline-flex items-center gap-2">
         <StatusDot tone={environmentTone(secret.environment)} />
         {secret.environment}
       </span>
     );
   }
-  if (column === "environment") {
-    return <span className="text-subtle-foreground">No environment</span>;
-  }
-  if (column === "type") {
-    return (
-      <span className="rounded-full border border-border bg-background/40 px-2 py-0.5 text-[11px]">
-        {secret.type}
-      </span>
-    );
+  if (column === "project" && !secret.project) {
+    return <span className="text-subtle-foreground">No project</span>;
   }
   return <>{secret[column]}</>;
 }
@@ -145,6 +96,7 @@ function SecretListCell({ column, secret }: Readonly<{ column: Column; secret: S
 /** `IconButton` without the styled tooltip, which is too heavy three times per row. */
 function RowAction({
   label,
+  className,
   children,
   ...props
 }: Readonly<React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }>) {
@@ -153,8 +105,11 @@ function RowAction({
       type="button"
       aria-label={label}
       title={label}
-      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground [&_svg]:size-3.5"
       {...props}
+      className={cn(
+        "inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground active:bg-surface-3 phone:size-12 [&_svg]:size-4 phone:[&_svg]:size-5",
+        className,
+      )}
     >
       {children}
     </button>
@@ -165,15 +120,13 @@ function RowAction({
 const SecretRow = React.memo(function SecretRow({
   secret,
   active,
-  columns,
-  gridTemplateColumns,
+  layout,
   onSelect,
   onMenu,
 }: Readonly<{
   secret: Secret;
   active: boolean;
-  columns: Column[];
-  gridTemplateColumns: string;
+  layout: "all" | "project";
   onSelect: (secret: Secret | null) => void;
   onMenu: (secret: Secret, x: number, y: number) => void;
 }>) {
@@ -191,63 +144,58 @@ const SecretRow = React.memo(function SecretRow({
           event.preventDefault();
           // A menu at the finger is easy to clip on a touch screen. Opening
           // the details is the useful equivalent of a long press there.
-          const compactViewport =
-            typeof window.matchMedia === "function" &&
-            window.matchMedia("(max-width: 767px)").matches;
-          if (compactViewport) onSelect(secret);
+          const phone =
+            typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches;
+          if (phone) onSelect(secret);
           else onMenu(secret, event.clientX, event.clientY);
         }}
         className={cn(
-          "secret-row group relative grid min-h-[64px] cursor-pointer items-center gap-3 border-b border-border/55 px-3.5 text-[12.5px] transition-colors",
-          active ? "bg-primary-muted/75" : "hover:bg-surface-2/60",
+          "group relative flex min-h-(--row) cursor-pointer items-center gap-4 border-b border-border/70 pl-(--gutter) pr-3 text-sm transition-colors phone:gap-1 phone:pr-1 phone:active:bg-surface-2",
+          active ? "bg-surface-3" : "hover:bg-surface",
         )}
-        style={{ gridTemplateColumns }}
       >
-        {active && <span className="absolute inset-y-0 left-0 w-0.5 bg-primary" />}
         {/* The button's ::after covers the row, so all of it is clickable
             while screen readers and the Tab key meet a single control. */}
         <button
           type="button"
           aria-expanded={active}
           onClick={() => onSelect(active ? null : secret)}
-          className="flex min-w-0 items-center gap-2.5 text-left after:absolute after:inset-0 after:content-['']"
+          className="flex min-w-0 flex-[2.2_1_0] items-center gap-3 py-1.5 text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring phone:gap-4"
         >
-          <span className="secret-row-icon inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-            {React.createElement(iconForSecret(secret), { className: "size-3.5" })}
-          </span>
-          <span className="min-w-0">
-            <span
-              className={cn(
-                "secret-row-name block truncate text-[12.5px] font-medium",
-                secret.type === "Environment" || secret.name === secret.name.toUpperCase()
-                  ? "font-mono text-[11.5px]"
-                  : "",
-              )}
-            >
-              {secret.name}
-            </span>
-            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-subtle-foreground">
-              <span className="truncate">
-                {secret.provider ?? secret.type}
-                {secret.tags?.length ? ` · ${secret.tags.join(" · ")}` : ""}
+          {React.createElement(iconForSecret(secret), {
+            className: "size-4 shrink-0 text-subtle-foreground phone:size-6",
+          })}
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "truncate",
+                  isCodeName(secret) ? "font-mono text-sm" : "font-semibold phone:text-base",
+                )}
+              >
+                {secret.name}
               </span>
-              <ExpiryChip expiresMs={secret.expiresMs} />
+              {secret.damaged && (
+                <span title="Needs review" role="img" aria-label="Needs review">
+                  <AlertTriangle className="size-4 shrink-0 text-warning" />
+                </span>
+              )}
+              <span className="hidden shrink-0 @min-[600px]:inline-flex">
+                <ExpiryLabel compact expiresMs={secret.expiresMs} />
+              </span>
+            </span>
+            <span className="mt-px flex items-center gap-2 text-xs text-muted-foreground @min-[600px]:hidden">
+              <span className="truncate">{rowSummary(secret, layout)}</span>
+              <ExpiryLabel expiresMs={secret.expiresMs} />
             </span>
           </span>
-          {secret.damaged && (
-            <span title="Needs review" role="img" aria-label="Needs review">
-              <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-            </span>
-          )}
         </button>
-        {columns.map((column) => (
+        {LAYOUTS[layout].map(([column, visibility]) => (
           <div
             key={column}
-            data-column={column}
             className={cn(
-              "secret-column pointer-events-none relative truncate text-[12px] text-muted-foreground",
-              column === "updated" && "text-right",
-              column === "environment" && secret.environment === "Production" && "text-foreground",
+              "pointer-events-none min-w-0 flex-1 truncate text-muted-foreground",
+              visibility,
             )}
           >
             <SecretListCell column={column} secret={secret} />
@@ -255,18 +203,23 @@ const SecretRow = React.memo(function SecretRow({
         ))}
         <div
           className={cn(
-            "secret-row-actions relative z-10 flex items-center justify-end gap-0.5 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+            "relative z-10 flex w-[92px] shrink-0 items-center justify-end transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 phone:w-auto phone:opacity-100",
             active ? "opacity-100" : "opacity-0",
           )}
         >
           <RowAction label="Copy secret" onClick={() => void copySecret(secret.id)}>
             <Copy />
           </RowAction>
-          <RowAction label="Reveal details" onClick={() => onSelect(secret)}>
+          <RowAction
+            label="Reveal details"
+            className="phone:hidden"
+            onClick={() => onSelect(secret)}
+          >
             <Eye />
           </RowAction>
           <RowAction
             label="More actions"
+            className="phone:hidden"
             aria-haspopup="menu"
             onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect();
@@ -283,10 +236,11 @@ const SecretRow = React.memo(function SecretRow({
 
 export function SecretList({
   items,
-  columns = ALL_COLUMNS,
+  layout = "all",
 }: Readonly<{
   items: Secret[];
-  columns?: Column[];
+  /** "project" leaves out what the page around the list already says. */
+  layout?: "all" | "project";
 }>) {
   const { selected, select, openEdit, setVisible } = useVaultUI();
   const deleteSecret = useDeleteSecret();
@@ -298,10 +252,6 @@ export function SecretList({
     [],
   );
   const closeMenu = React.useCallback(() => setMenu(null), []);
-  const gridTemplateColumns = React.useMemo(
-    () => `minmax(0,1.8fr) ${columns.map(() => "minmax(0,1fr)").join(" ")} 92px`,
-    [columns],
-  );
 
   React.useEffect(() => {
     setVisible(items);
@@ -318,32 +268,32 @@ export function SecretList({
   }
 
   return (
-    <div className="secret-list overflow-hidden">
-      <div
-        className="secret-list-header grid items-center gap-3 border-b border-border bg-background/45 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-subtle-foreground"
-        style={{ gridTemplateColumns }}
-      >
-        <div>Name</div>
-        {columns.map((column) => (
-          <div key={column} className={cn(column === "updated" && "text-right")}>
-            {COLUMN_LABELS[column]}
-          </div>
-        ))}
-        <div />
+    // The menu and dialog stay outside the measured box: inside it, "fixed"
+    // would mean fixed to the list.
+    <>
+      <div className="@container phone:pb-24">
+        <div className="sticky top-(--list-top,var(--header)) z-10 hidden h-8 items-center gap-4 border-b border-border bg-background pl-(--gutter) pr-3 text-xs text-subtle-foreground @min-[600px]:flex phone:hidden">
+          <div className="flex-[2.2_1_0]">Name</div>
+          {LAYOUTS[layout].map(([column, visibility]) => (
+            <div key={column} className={cn("min-w-0 flex-1", visibility)}>
+              {COLUMN_LABELS[column]}
+            </div>
+          ))}
+          <div className="w-[92px] shrink-0" />
+        </div>
+        <ul>
+          {items.map((secret) => (
+            <SecretRow
+              key={secret.id}
+              secret={secret}
+              active={selected?.id === secret.id}
+              layout={layout}
+              onSelect={select}
+              onMenu={openMenu}
+            />
+          ))}
+        </ul>
       </div>
-      <ul>
-        {items.map((secret) => (
-          <SecretRow
-            key={secret.id}
-            secret={secret}
-            active={selected?.id === secret.id}
-            columns={columns}
-            gridTemplateColumns={gridTemplateColumns}
-            onSelect={select}
-            onMenu={openMenu}
-          />
-        ))}
-      </ul>
       {menu && (
         <ContextMenu
           // A fresh menu per row, so it measures and takes focus again.
@@ -365,6 +315,6 @@ export function SecretList({
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
       />
-    </div>
+    </>
   );
 }

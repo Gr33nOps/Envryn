@@ -5,8 +5,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import * as ipc from "@/lib/ipc";
 import { syncResultMessage } from "@/lib/auto-sync";
+import { lastSyncText } from "@/lib/envryn-data";
 import { useConflicts, useDevices } from "@/lib/use-vault";
-import { Button, ConfirmDialog, DetailRow, Panel, StatusLabel } from "@/components/envryn/ui";
+import { deviceIcon } from "@/lib/secret-icons";
+import { buttonVariants } from "@/components/envryn/button-styles";
+import { PageBody, PageHeader } from "@/components/envryn/PageHeader";
+import { Button, ConfirmDialog, EmptyState, StatusLabel } from "@/components/envryn/ui";
 
 export const Route = createFileRoute("/vault/sync")({ component: Sync });
 
@@ -14,13 +18,6 @@ type Outcome = "ok" | "failed";
 
 /** Pause between looks at the network while this page is open. */
 const BROWSE_PAUSE_MS = 4_000;
-
-function deviceStatusText(outcome: Outcome | undefined, online: boolean, lastSync: string): string {
-  if (outcome === "ok") return "Synced just now";
-  if (outcome === "failed") return "Could not reach this device";
-  if (online) return "Seen on this network";
-  return `Last sync ${lastSync}`;
-}
 
 function DeviceStatusLabel({
   outcome,
@@ -167,152 +164,131 @@ function Sync() {
   const anyFailed = results.includes("failed");
   const onlineCount = devices.filter((device) => peerFor(device.deviceId)).length;
 
+  const offline = "This device did not answer. Check that it is awake and Envryn is open on it.";
+
   return (
-    <div className="min-h-full bg-background">
-      <div className="content-wrap content-wrap--narrow">
-        <header className="page-hero">
-          <div>
-            <p className="breadcrumb">
-              Vault <span>/</span> Sync
-            </p>
-            <h1 className="mt-3 text-[22px] font-semibold tracking-[-0.035em]">Sync</h1>
-            <p className="mt-1.5 max-w-[54ch] text-[12.5px] text-muted-foreground">
-              Keep approved devices up to date over your local network.
-            </p>
-          </div>
-          <Button variant="primary" size="lg" loading={syncing} onClick={() => void syncNow()}>
-            <RefreshCw />
-            Sync now
-          </Button>
-        </header>
+    <>
+      <PageHeader
+        title="Sync"
+        action={
+          devices.length > 0
+            ? {
+                label: "Sync now",
+                icon: RefreshCw,
+                onClick: () => void syncNow(),
+                loading: syncing,
+              }
+            : undefined
+        }
+      />
 
-        <Panel className="mb-4 p-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <DetailRow label="What is synced" value="Secrets and projects, encrypted" />
-            <DetailRow
-              label="Last sync this session"
-              value={lastSyncAt ? lastSyncAt.toLocaleTimeString() : "Not yet"}
-            />
-          </div>
-        </Panel>
-
-        <div className="mb-3 flex items-center justify-between">
-          <span className="text-[12.5px] font-medium">Trusted devices</span>
-          <span className="text-[11px] text-subtle-foreground">
-            {devices.length} device{devices.length === 1 ? "" : "s"} · {onlineCount} on this network
-          </span>
-        </div>
-
-        <Panel>
-          {devices.length ? (
-            devices.map((device) => {
-              const online = Boolean(peerFor(device.deviceId));
-              const outcome = outcomes[device.id];
-              return (
-                <div
-                  key={device.id}
-                  className="flex items-center gap-3 border-b border-border/60 px-4 py-3.5 last:border-0"
-                >
-                  <span className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface-2 text-muted-foreground">
-                    <RefreshCw className="size-3.5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-medium">{device.name}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      {deviceStatusText(outcome, online, device.lastSync)}
-                    </p>
-                  </div>
-                  <DeviceStatusLabel outcome={outcome} syncing={syncing} online={online} />
-                </div>
-              );
-            })
-          ) : (
-            <div className="px-4 py-8 text-center text-[12px] text-subtle-foreground">
-              No trusted devices yet.{" "}
-              <Link to="/vault/devices" className="text-primary underline underline-offset-2">
-                Pair a device
-              </Link>{" "}
-              to start syncing.
-            </div>
+      {devicesQuery.isFetched && devices.length === 0 && conflicts.length === 0 ? (
+        <EmptyState
+          title="Nothing to sync with yet"
+          body="Pair a second device, and Envryn keeps the two the same over your own network."
+          action={
+            <Link to="/vault/devices" className={buttonVariants({ variant: "primary" })}>
+              Go to devices
+            </Link>
+          }
+        />
+      ) : (
+        <PageBody>
+          {conflicts.length > 0 && (
+            <section className="mb-8">
+              <h2 className="text-base font-semibold">
+                {conflicts.length} {conflicts.length === 1 ? "edit" : "edits"} to review
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Two devices changed the same secret before they synced. The newer change is in use.
+                Decide what happens to the older one.
+              </p>
+              <ul className="mt-2">
+                {conflicts.map((c) => (
+                  <li
+                    key={c.conflict_id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"
+                  >
+                    <span className="flex min-w-[160px] flex-1 items-center gap-3 text-sm font-semibold">
+                      <TriangleAlert className="size-4 shrink-0 text-warning phone:size-5" />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.record.name}</span>
+                    </span>
+                    <span className="flex gap-2 phone:w-full phone:[&>*]:flex-1">
+                      <Button
+                        variant="danger"
+                        loading={resolving?.id === c.conflict_id && resolving.action === "discard"}
+                        disabled={resolving !== null}
+                        onClick={() => setDiscarding(c)}
+                      >
+                        Discard
+                      </Button>
+                      <Button
+                        loading={resolving?.id === c.conflict_id && resolving.action === "keep"}
+                        disabled={resolving !== null}
+                        onClick={() => void recover(c.conflict_id)}
+                      >
+                        Keep both
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </Panel>
 
-        {conflicts.length > 0 && (
-          <>
-            <div className="mb-3 mt-6 flex items-center justify-between">
-              <span className="text-[12.5px] font-medium">Conflicts</span>
-              <span className="text-[11px] text-subtle-foreground">
-                {conflicts.length} pending review
-              </span>
-            </div>
-            <p className="mb-3 text-[11.5px] leading-relaxed text-muted-foreground">
-              Two devices edited the same secret before they synced. The most recent edit is what
-              you see everywhere else; the other edit is kept here until you decide.
-            </p>
-            <Panel>
-              {conflicts.map((c) => (
-                <div
-                  key={c.conflict_id}
-                  className="flex flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3.5 last:border-0"
-                >
-                  <span className="inline-flex size-8 items-center justify-center rounded-md border border-warning/40 bg-warning/10 text-warning">
-                    <TriangleAlert className="size-3.5" />
+          {devices.length > 0 && (
+            <section>
+              <p role="status" className="min-h-6 text-sm text-muted-foreground">
+                {results.includes("ok") && !anyFailed && !syncing && conflicts.length === 0 ? (
+                  <span className="flex items-center gap-2 text-success">
+                    <Check className="size-4" />
+                    Everything is up to date.
                   </span>
-                  <div className="min-w-[180px] flex-1">
-                    <p className="text-[12.5px] font-medium">{c.record.name}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      An older edit to this secret, replaced by a newer one from another device.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    loading={resolving?.id === c.conflict_id && resolving.action === "discard"}
-                    disabled={resolving !== null}
-                    onClick={() => setDiscarding(c)}
-                  >
-                    Discard
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={resolving?.id === c.conflict_id && resolving.action === "keep"}
-                    disabled={resolving !== null}
-                    onClick={() => void recover(c.conflict_id)}
-                  >
-                    Keep as new secret
-                  </Button>
+                ) : (
+                  "Devices sync when both are on the same network with Envryn open and unlocked."
+                )}
+              </p>
+              <ul className="mt-1">
+                {devices.map((device) => {
+                  const Icon = deviceIcon(device.name);
+                  const online = Boolean(peerFor(device.deviceId));
+                  const outcome = outcomes[device.id];
+                  return (
+                    <li
+                      key={device.id}
+                      className="flex min-h-14 items-center gap-3 border-b border-border py-2.5 phone:min-h-(--row) phone:gap-4"
+                    >
+                      <Icon className="size-4 shrink-0 text-subtle-foreground phone:size-6" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold phone:text-base">
+                          {device.name}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {outcome === "failed" && !syncing
+                            ? offline
+                            : outcome === "ok"
+                              ? "Synced just now"
+                              : lastSyncText(device)}
+                        </span>
+                      </span>
+                      <DeviceStatusLabel outcome={outcome} syncing={syncing} online={online} />
+                    </li>
+                  );
+                })}
+              </ul>
+              {anyFailed && !syncing && (
+                <div role="alert" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <p className="flex items-center gap-2 text-sm text-destructive">
+                    <CircleAlert className="size-4 shrink-0" />
+                    Sync could not complete for one or more devices.
+                  </p>
+                  <Button onClick={() => void syncNow()}>Retry</Button>
                 </div>
-              ))}
-            </Panel>
-          </>
-        )}
-
-        {results.includes("ok") && !anyFailed && !syncing && (
-          <p role="status" className="mt-3 flex items-center gap-1.5 text-[12px] text-success">
-            <Check className="size-3.5" />
-            Everything is up to date.
-          </p>
-        )}
-        {anyFailed && !syncing && (
-          <div
-            role="alert"
-            className="mt-3 rounded-md border border-destructive/35 bg-destructive-muted px-3 py-3"
-          >
-            <p className="flex items-center gap-1.5 text-[12.5px] text-destructive">
-              <CircleAlert className="size-3.5" />
-              Sync could not complete for one or more devices.
-            </p>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
-              The device did not respond on the local network. Check that it is awake and connected,
-              then try again.
-            </p>
-            <Button className="mt-2" size="sm" onClick={() => void syncNow()}>
-              Retry
-            </Button>
-          </div>
-        )}
-      </div>
+              )}
+            </section>
+          )}
+        </PageBody>
+      )}
 
       <ConfirmDialog
         open={discarding !== null}
@@ -322,6 +298,6 @@ function Sync() {
         confirmLabel="Discard edit"
         onConfirm={() => discarding && void discard(discarding.conflict_id)}
       />
-    </div>
+    </>
   );
 }
